@@ -1,0 +1,335 @@
+package devices
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"lumio/internal/metadata"
+	"lumio/internal/organizer"
+)
+
+// Platform identifies whether a connected mobile device is iOS, Android, or Mounted Storage.
+type Platform string
+
+const (
+	PlatformIOS     Platform = "iOS"
+	PlatformAndroid Platform = "Android"
+	PlatformMounted Platform = "Storage"
+)
+
+// Transport identifies how Lumio communicates with the device.
+type Transport string
+
+const (
+	TransportADB     Transport = "ADB"
+	TransportAFC     Transport = "AFC"
+	TransportWPD     Transport = "WPD"
+	TransportMounted Transport = "Mounted"
+	TransportUSBMux  Transport = "USBMux"
+)
+
+// Device represents a detected iPhone/iPad, Android phone, or mounted DCIM volume.
+type Device struct {
+	ID         string
+	Name       string
+	Serial     string
+	Platform   Platform
+	Transport  Transport
+	MountRoot  string
+	ToolPath   string
+	Ready      bool
+	StatusHint string
+}
+
+// RemoteFile describes one photo or video on a connected USB device.
+type RemoteFile struct {
+	DeviceID   string
+	RemotePath string
+	Name       string
+	DirGroup   string
+	Size       int64
+	ModTime    time.Time
+	Kind       metadata.MediaKind
+}
+
+// Discover scans for connected Apple (iPhone/iPad) and Android devices as well as external DCIM mounts.
+func Discover(ctx context.Context) []Device {
+	var all []Device
+
+	// 1. Android USB via ADB (works on both Windows and macOS).
+	adbDevs := detectADBDevices(ctx)
+	all = append(all, adbDevs...)
+
+	// 2. Apple iOS USB via pure-Go usbmuxd + optional afcclient.
+	muxDevs := listUSBMuxDevices()
+	afcPath := findAFCClientPath()
+	wpdDevs := detectWPDDevices(ctx)
+
+	hasIOSWPD := false
+	for _, wd := range wpdDevs {
+		if wd.Platform == PlatformIOS {
+			hasIOSWPD = true
+		}
+	}
+
+	for _, md := range muxDevs {
+		// On Windows, if WPD already exposes the iPhone DCIM folder, prefer WPD unless afcclient is installed.
+		if runtime.GOOS == "windows" && hasIOSWPD && afcPath == "" {
+			continue
+		}
+		name := findIDeviceName(ctx, md.SerialNumber)
+		if name == "" {
+			short := md.SerialNumber
+			if len(short) > 8 {
+				short = short[:8] + "…"
+			}
+			name = "Apple iPhone / iPad (" + short + ")"
+		}
+		if afcPath != "" {
+			all = append(all, Device{
+				ID:         "afc:" + md.SerialNumber,
+				Name:       name,
+				Serial:     md.SerialNumber,
+				Platform:   PlatformIOS,
+				Transport:  TransportAFC,
+				ToolPath:   afcPath,
+				Ready:      true,
+				StatusHint: "已连接 (USB AFC 原图直读就绪)",
+			})
+		} else {
+			hint := "已检测到 USB 连接；安装 libimobiledevice 可直读，或切换到「扫码无线传图」免驱动导原图"
+			if runtime.GOOS == "windows" {
+				hint = "已检测到 iPhone USB 连接；请在手机上点击「允许访问照片」后刷新"
+			}
+			all = append(all, Device{
+				ID:         "usbmux:" + md.SerialNumber,
+				Name:       name,
+				Serial:     md.SerialNumber,
+				Platform:   PlatformIOS,
+				Transport:  TransportUSBMux,
+				Ready:      false,
+				StatusHint: hint,
+			})
+		}
+	}
+
+	// 3. Windows Portable Devices (MTP/PTP for Android & iPhone on Windows).
+	for _, wd := range wpdDevs {
+		// Avoid duplicating an Android phone already connected in Ready state via ADB?
+		// Keep WPD available too if ADB is absent; if ADB is ready, mark clearly so user can pick either.
+		all = append(all, wd)
+	}
+
+	// 4. Mounted external volumes containing a DCIM directory (SD cards, USB OTG, ifuse mounts).
+	all = append(all, detectMountedDCIMVolumes()...)
+
+	return all
+}
+
+func detectMountedDCIMVolumes() []Device {
+	var out []Device
+	if runtime.GOOS == "darwin" {
+		entries, err := os.ReadDir("/Volumes")
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			volPath := filepath.Join("/Volumes", e.Name())
+			dcim := filepath.Join(volPath, "DCIM")
+			if info, err := os.Stat(dcim); err == nil && info.IsDir() {
+				out = append(out, Device{
+					ID:         "mount:" + volPath,
+					Name:       e.Name() + " (存储卷 DCIM)",
+					Serial:     volPath,
+					Platform:   PlatformMounted,
+					Transport:  TransportMounted,
+					MountRoot:  dcim,
+					Ready:      true,
+					StatusHint: "已挂载相册卷 (" + dcim + ")",
+				})
+			}
+		}
+	} else if runtime.GOOS == "windows" {
+		// Check drive letters D:..Z: for DCIM folder (skipping C: system drive).
+		for ch := byte('D'); ch <= byte('Z'); ch++ {
+			drive := string(ch) + `:\`
+			dcim := filepath.Join(drive, "DCIM")
+			if info, err := os.Stat(dcim); err == nil && info.IsDir() {
+				out = append(out, Device{
+					ID:         "mount:" + drive,
+					Name:       fmt.Sprintf("移动存储盘 (%c:) DCIM", ch),
+					Serial:     drive,
+					Platform:   PlatformMounted,
+					Transport:  TransportMounted,
+					MountRoot:  dcim,
+					Ready:      true,
+					StatusHint: "已挂载移动相册目录 (" + dcim + ")",
+				})
+			}
+		}
+	}
+	return out
+}
+
+// ScanAndStage pulls or scans media from a connected device into stagingBaseDir so full EXIF/QuickTime
+// capture timestamps can be extracted accurately before organizing.
+func ScanAndStage(
+	ctx context.Context,
+	dev Device,
+	stagingBaseDir string,
+	onProgress func(organizer.ProgressEvent),
+) ([]organizer.SourceItem, string, error) {
+	if dev.Transport == TransportMounted && dev.MountRoot != "" {
+		items, err := organizer.ScanLocalPaths(ctx, []string{dev.MountRoot}, "", onProgress)
+		for i := range items {
+			items[i].ReadOnlySrc = true
+		}
+		return items, "", err
+	}
+
+	if !dev.Ready {
+		return nil, "", fmt.Errorf("%s — %s", dev.Name, dev.StatusHint)
+	}
+
+	if onProgress != nil {
+		onProgress(organizer.ProgressEvent{
+			Phase:       "正在读取手机相册文件列表",
+			CurrentFile: dev.Name,
+		})
+	}
+
+	var remoteFiles []RemoteFile
+	var err error
+	switch dev.Transport {
+	case TransportADB:
+		remoteFiles, err = listADBMedia(ctx, dev)
+	case TransportAFC:
+		remoteFiles, err = listAFCMedia(ctx, dev)
+	case TransportWPD:
+		remoteFiles, err = listWPDMedia(ctx, dev)
+	default:
+		return nil, "", fmt.Errorf("不支持的设备传输协议: %s", dev.Transport)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if len(remoteFiles) == 0 {
+		return nil, "", nil
+	}
+
+	if strings.TrimSpace(stagingBaseDir) == "" {
+		stagingBaseDir = os.TempDir()
+	}
+	stageDir := filepath.Join(stagingBaseDir, fmt.Sprintf(".lumio-usb-stage-%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(stageDir, 0o755); err != nil {
+		return nil, "", fmt.Errorf("无法创建临时缓存目录: %w", err)
+	}
+
+	var bytesTotal int64
+	for _, rf := range remoteFiles {
+		bytesTotal += rf.Size
+	}
+
+	var bytesDone int64
+	items := make([]organizer.SourceItem, 0, len(remoteFiles))
+	total := len(remoteFiles)
+
+	for i, rf := range remoteFiles {
+		if ctx.Err() != nil {
+			_ = os.RemoveAll(stageDir)
+			return nil, "", ctx.Err()
+		}
+		if onProgress != nil {
+			onProgress(organizer.ProgressEvent{
+				Phase:       fmt.Sprintf("正在从 %s 读取相册文件 (%d/%d)", dev.Name, i+1, total),
+				Current:     i + 1,
+				Total:       total,
+				CurrentFile: rf.Name,
+				BytesDone:   bytesDone,
+				BytesTotal:  bytesTotal,
+			})
+		}
+
+		slotDir := filepath.Join(stageDir, strconv.Itoa(i))
+		if err := os.MkdirAll(slotDir, 0o755); err != nil {
+			continue
+		}
+		localPath := filepath.Join(slotDir, rf.Name)
+
+		var pullErr error
+		switch dev.Transport {
+		case TransportADB:
+			pullErr = pullADBFile(ctx, dev, rf.RemotePath, localPath)
+		case TransportAFC:
+			pullErr = pullAFCFile(ctx, dev, rf.RemotePath, localPath)
+		case TransportWPD:
+			pullErr = pullWPDFile(ctx, dev, rf.RemotePath, localPath)
+			// WPD CopyHere writes using the item's native filename inside slotDir; locate the written file.
+			if pullErr == nil {
+				if entries, rerr := os.ReadDir(slotDir); rerr == nil && len(entries) > 0 {
+					localPath = filepath.Join(slotDir, entries[0].Name())
+				}
+			}
+		}
+		if pullErr != nil {
+			continue
+		}
+
+		info, statErr := os.Stat(localPath)
+		if statErr != nil || info.Size() == 0 {
+			continue
+		}
+
+		metaRes, metaErr := metadata.ExtractFromFile(localPath, rf.Name, rf.ModTime)
+		if metaErr != nil {
+			continue
+		}
+
+		bytesDone += info.Size()
+		items = append(items, organizer.SourceItem{
+			ID:            fmt.Sprintf("%s:%s", dev.ID, rf.RemotePath),
+			OrigName:      rf.Name,
+			OrigExt:       strings.ToLower(filepath.Ext(rf.Name)),
+			SourceGroup:   dev.ID + ":" + rf.DirGroup,
+			LocalPath:     localPath,
+			DisplaySource: fmt.Sprintf("[%s] %s/%s", dev.Name, rf.DirGroup, rf.Name),
+			Size:          info.Size(),
+			Kind:          metaRes.Kind,
+			CaptureTime:   metaRes.CaptureTime,
+			TimeSource:    metaRes.Source,
+			ReadOnlySrc:   true,
+			DeleteStaged:  true,
+		})
+	}
+
+	return items, stageDir, nil
+}
+
+// DiagnosticSummary returns a concise human-readable summary of available USB helper tools on this OS.
+func DiagnosticSummary() string {
+	var parts []string
+	if findADBPath() != "" {
+		parts = append(parts, "Android ADB: 已就绪")
+	} else {
+		parts = append(parts, "Android ADB: 未检测到 (可安装 Android Platform Tools 或使用扫码传图)")
+	}
+	if runtime.GOOS == "windows" {
+		parts = append(parts, "Windows MTP/iPhone 便携设备直读: 已内置")
+	} else {
+		if findAFCClientPath() != "" {
+			parts = append(parts, "iOS AFC (afcclient): 已就绪")
+		} else {
+			parts = append(parts, "iOS USB 直读: 可运行 brew install libimobiledevice 启用，或直接扫码无线传原图")
+		}
+	}
+	return strings.Join(parts, "  ·  ")
+}
