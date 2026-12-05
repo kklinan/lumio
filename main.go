@@ -63,9 +63,26 @@ type app struct {
 	stagingDirs  []string
 
 	// Persistent widget states
-	leftScroll  ui.ScrollState
-	tableState  ui.ListState
-	selectedRow int
+	leftScroll            ui.ScrollState
+	previewScroll         ui.ScrollState
+	previewWinScroll      ui.ScrollState
+	previewModalScroll    ui.ScrollState
+	tableState            ui.ListState
+	selectedRow           int
+	sidebarCollapsed      bool
+	showPreview           bool
+	previewPopupMode      bool
+	previewModalOpen      bool
+	previewWin            *mygo.Window
+	previewWinTitle       string
+	openingPreviewWin     bool
+	closingPreviewForDock bool
+	previewPath           string
+	previewGen            int
+	previewLoading        bool
+	previewBitmap         *ui.Bitmap
+	previewVideo          *ui.VideoPlayer
+	previewErr            string
 }
 
 func newApp() *app {
@@ -92,6 +109,7 @@ func newApp() *app {
 		formatIdx:       fmtIdx,
 		actionIdx:       actIdx,
 		selectedRow:     -1,
+		showPreview:     true,
 	}
 	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 	return a
@@ -123,11 +141,17 @@ func (a *app) view(c *ui.Context) {
 		a.renderTopBar(c, t, m)
 		ui.Divider(c)
 		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
-			a.renderLeftSidebar(c, t, m)
-			ui.Divider(c)
+			if !a.sidebarCollapsed {
+				a.renderLeftSidebar(c, t, m)
+			}
+			a.renderSidebarDividerHandle(c, t, m)
 			a.renderRightWorkspace(c, t, m)
 		})
 	})
+
+	if a.win == nil && a.previewPopupMode {
+		a.renderPreviewModal(c, t, m)
+	}
 }
 
 func (a *app) languageButtonLabel(m locales.Messages) string {
@@ -151,6 +175,18 @@ func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 		})
 
 		ui.Spacer(c)
+
+		if a.sidebarCollapsed && !a.busy {
+			pendingCount := 0
+			for _, it := range a.planItems {
+				if it.Status == organizer.StatusPending {
+					pendingCount++
+				}
+			}
+			if pendingCount > 0 && strings.TrimSpace(a.cfg.TargetDir) != "" && !a.rebuildingPlan {
+				ui.PrimaryButton(c.Key("top_organize_btn"), m.CtaStartCount(pendingCount)).OnClick(a.startOrganize)
+			}
+		}
 
 		if strings.TrimSpace(a.cfg.TargetDir) != "" {
 			ui.Button(c, m.TopOpenTarget()).OnClick(func() {
@@ -178,6 +214,9 @@ func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 		ui.Segmented(c.Key("theme_seg"), &a.themeMode, m.TopThemeAuto(), m.TopThemeLight(), m.TopThemeDark()).Label(m.TopThemeLabel())
 		if a.themeMode != prevTheme {
 			a.persistConfig()
+			if a.previewWin != nil {
+				a.previewWin.Invalidate()
+			}
 		}
 	})
 }
@@ -192,6 +231,80 @@ func (a *app) renderLeftSidebar(c *ui.Context, t *ui.Theme, m locales.Messages) 
 
 		ui.Divider(c)
 		a.renderBottomCTA(c, t, m)
+	})
+}
+
+func (a *app) renderSidebarDividerHandle(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	label := m.TopHideSidebar()
+	if a.sidebarCollapsed {
+		label = m.TopShowSidebar()
+	}
+
+	strip := ui.Box(c.Key("sidebar_divider_handle")).
+		Width(14).
+		Shrink(0).
+		FillHeight().
+		Focusable().
+		Cursor(ui.CursorPointer).
+		Role(ui.RoleButton).
+		Label(label).
+		Tooltip(label).
+		OnClick(func() {
+			a.sidebarCollapsed = !a.sidebarCollapsed
+		})
+
+	hovered := strip.Hovered() || strip.Focused()
+	pressed := strip.Pressed()
+	showHandle := hovered || pressed
+	collapsed := a.sidebarCollapsed
+
+	lineColor := t.Border
+	pillBg := t.Surface
+	pillBorder := t.Border
+	triColor := t.Text
+	if hovered {
+		lineColor = t.Accent.Alpha(0.55)
+		pillBorder = t.Accent.Alpha(0.7)
+		triColor = t.Accent
+	}
+	if pressed {
+		pillBg = t.Accent.Alpha(0.18)
+	}
+
+	strip.Draw(func(p *ui.Painter, r ui.Rect) {
+		cx := r.X + r.W*0.5
+		cy := r.Y + r.H*0.5
+
+		// Subtle 1px divider line along the full seam height.
+		p.Line(cx, r.Y, cx, r.Y+r.H, 1, lineColor)
+
+		if !showHandle {
+			return
+		}
+
+		// Sleek pill handle centered vertically on the seam, revealed on hover/move.
+		const pillW float32 = 14
+		const pillH float32 = 54
+		pill := ui.Rect{X: cx - pillW*0.5, Y: cy - pillH*0.5, W: pillW, H: pillH}
+		p.Fill(pill, pillBg, 7)
+		p.Stroke(pill, pillBorder, 7, 1)
+
+		// Crisp triangle: ◀ points left to hide settings, ▶ points right to expand settings.
+		var tri ui.Path
+		const halfH float32 = 5.5
+		const halfW float32 = 3.5
+		if collapsed {
+			tri.MoveTo(cx-halfW+0.5, cy-halfH).
+				LineTo(cx+halfW+0.5, cy).
+				LineTo(cx-halfW+0.5, cy+halfH).
+				Close()
+		} else {
+			tri.MoveTo(cx+halfW-0.5, cy-halfH).
+				LineTo(cx-halfW-0.5, cy).
+				LineTo(cx+halfW-0.5, cy+halfH).
+				Close()
+		}
+		p.FillPath(&tri, triColor)
 	})
 }
 
@@ -285,6 +398,9 @@ func (a *app) renderUSBSourceTab(c *ui.Context, t *ui.Theme, m locales.Messages)
 					ui.Text(c, d.Name).FontSize(12).Bold().Grow(1).SingleLine()
 				})
 				ui.Text(c, d.StatusHint).FontSize(11).TextColor(t.TextMuted)
+				if d.Platform == devices.PlatformIOS {
+					ui.Text(c, m.DevNoDeleteIOS()).FontSize(10.5).TextColor(t.TextMuted)
+				}
 				ui.Row(c).Gap(8).Children(func() {
 					if d.Ready {
 						ui.PrimaryButton(c, m.UsbReadAlbum()).Grow(1).Disabled(a.busy).OnClick(func() {
@@ -441,6 +557,14 @@ func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 				a.rebuildPlanAsync()
 			}
 		})
+
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				ui.Text(c, m.NamingDeleteDeviceTitle()).FontSize(12)
+				ui.Text(c, m.NamingDeleteDeviceDesc()).FontSize(10.5).TextColor(t.TextMuted)
+			})
+			ui.Switch(c.Key("del_dev_sw"), &a.cfg.DeleteDeviceOriginals).Label(m.NamingDeleteDeviceTitle()).Disabled(a.busy)
+		})
 	})
 }
 
@@ -519,9 +643,18 @@ func (a *app) renderRightWorkspace(c *ui.Context, t *ui.Theme, m locales.Message
 		a.renderTableToolbar(c, t, m)
 
 		if len(a.sourceItems) == 0 {
+			a.syncPreviewPresentation(true)
 			a.renderEmptyWorkspace(c, t, m)
 		} else {
-			a.renderPlanTable(c, t, m)
+			canFitInline := a.canFitInlinePreview(c)
+			a.syncPreviewSelection()
+			a.syncPreviewPresentation(canFitInline)
+			ui.Row(c).Grow(1).Gap(12).AlignItems(ui.Stretch).Children(func() {
+				a.renderPlanTable(c, t, m)
+				if a.showPreview && canFitInline {
+					a.renderPreviewPane(c, t, m)
+				}
+			})
 		}
 	})
 }
@@ -608,9 +741,24 @@ func (a *app) renderTableToolbar(c *ui.Context, t *ui.Theme, m locales.Messages)
 		if ui.SearchField(c.Key("plan_search"), &a.searchQuery).
 			Placeholder(m.SearchPlaceholder()).
 			Label(m.SearchLabel()).
-			Width(240).Changed() {
+			Width(220).Changed() {
 			a.applyFilters()
 		}
+
+		previewBtnLabel := m.PreviewToggleShow()
+		if a.showPreview {
+			previewBtnLabel = m.PreviewToggleHide()
+		}
+		ui.Button(c.Key("toggle_preview_btn"), previewBtnLabel).OnClick(func() {
+			a.showPreview = !a.showPreview
+			if !a.showPreview {
+				a.previewPopupMode = false
+				a.closePreviewWindowForDock()
+				a.clearPreviewMedia()
+			} else if a.selectedRow < 0 && len(a.filteredPlan) > 0 {
+				a.selectedRow = 0
+			}
+		})
 	})
 }
 
@@ -677,6 +825,19 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme, m locales.Messages) {
 		if it.Source.LocalPath != "" {
 			if menu.Item(m.MenuRevealSrc()).Chosen() && a.win != nil {
 				mygo.Shell.ShowItemInFolder(it.Source.LocalPath)
+			}
+		}
+		menu.Separator()
+		if menu.Item(m.MenuRemoveFromList()).Disabled(a.busy).Chosen() {
+			a.removePlanItem(it)
+		}
+		if it.Status == organizer.StatusDone && it.DestFullPath != "" {
+			if menu.Item(m.MenuDeleteArchived()).Disabled(a.busy).Chosen() {
+				a.confirmDeleteArchivedItem(it)
+			}
+		} else if canTrashLocalSource(it.Source) {
+			if menu.Item(m.MenuTrashLocal()).Disabled(a.busy).Chosen() {
+				a.confirmTrashLocalItem(it)
 			}
 		}
 	}
@@ -817,6 +978,8 @@ func main() {
 		if a.cancelJob != nil {
 			a.cancelJob()
 		}
+		a.destroyPreviewWindow()
+		a.clearPreviewMedia()
 		a.stopLANServer()
 		a.cleanupStagingDirs()
 	})
@@ -830,9 +993,9 @@ func main() {
 		a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     a.msgs(nil).AppWindowTitle(),
-			Width:     1140,
-			Height:    750,
-			MinWidth:  900,
+			Width:     1240,
+			Height:    760,
+			MinWidth:  960,
 			MinHeight: 600,
 			StateKey:  "lumio-main",
 			Content:   ui.View(a.view),
@@ -842,6 +1005,11 @@ func main() {
 				a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 				if a.win != nil {
 					a.win.SetTitle(a.msgs(nil).AppWindowTitle())
+				}
+				if a.previewWin != nil {
+					title := a.previewWindowTitle()
+					a.previewWinTitle = title
+					a.previewWin.SetTitle(title)
 				}
 			})
 		})

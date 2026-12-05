@@ -25,20 +25,30 @@ import (
 	"lumio/locales"
 )
 
+// OrganizeReceipt summarizes files archived on the desktop for display on the mobile page.
+type OrganizeReceipt struct {
+	ArchivedCount  int    `json:"archivedCount"`
+	DuplicateCount int    `json:"duplicateCount"`
+	MinDate        string `json:"minDate,omitempty"`
+	MaxDate        string `json:"maxDate,omitempty"`
+	UpdatedAt      int64  `json:"updatedAt"`
+}
+
 // Server hosts a local LAN HTTP endpoint so iPhone and Android users can scan a QR code
 // and upload full-resolution original photos, videos, and Live Photos directly into Lumio.
 type Server struct {
-	mu           sync.Mutex
-	listener     net.Listener
-	httpSrv      *http.Server
-	port         int
-	token        string
-	stageDir     string
-	lanIPs       []string
-	selectedIP   string
-	received     atomic.Int64
-	bytesRecv    atomic.Int64
-	onItem       func(organizer.SourceItem)
+	mu         sync.Mutex
+	listener   net.Listener
+	httpSrv    *http.Server
+	port       int
+	token      string
+	stageDir   string
+	lanIPs     []string
+	selectedIP string
+	received   atomic.Int64
+	bytesRecv  atomic.Int64
+	receipt    OrganizeReceipt
+	onItem     func(organizer.SourceItem)
 }
 
 // NewServer creates a LAN wireless upload server storing incoming originals in stageBaseDir.
@@ -81,6 +91,7 @@ func NewServer(stageBaseDir string, onItem func(organizer.SourceItem)) (*Server,
 	mux.HandleFunc(prefix, s.handleIndex)
 	mux.HandleFunc(prefix+"/", s.handleIndex)
 	mux.HandleFunc(prefix+"/upload", s.handleUpload)
+	mux.HandleFunc(prefix+"/status", s.handleStatus)
 
 	s.httpSrv = &http.Server{
 		Handler:           mux,
@@ -140,6 +151,28 @@ func (s *Server) Stats() (count int64, totalBytes int64) {
 	return s.received.Load(), s.bytesRecv.Load()
 }
 
+// RecordOrganized updates the desktop organization receipt reported to connected phones.
+func (s *Server) RecordOrganized(completed, duplicates int, minDate, maxDate string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.receipt.ArchivedCount += completed
+	s.receipt.DuplicateCount += duplicates
+	if minDate != "" && (s.receipt.MinDate == "" || minDate < s.receipt.MinDate) {
+		s.receipt.MinDate = minDate
+	}
+	if maxDate != "" && (s.receipt.MaxDate == "" || maxDate > s.receipt.MaxDate) {
+		s.receipt.MaxDate = maxDate
+	}
+	s.receipt.UpdatedAt = time.Now().UnixMilli()
+}
+
+// Receipt returns a snapshot of the current desktop organization receipt.
+func (s *Server) Receipt() OrganizeReceipt {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.receipt
+}
+
 // StageDir returns the temporary staging directory holding uploaded files.
 func (s *Server) StageDir() string {
 	return s.stageDir
@@ -162,26 +195,117 @@ func (s *Server) Close() error {
 	return s.httpSrv.Shutdown(ctx)
 }
 
+func resolveRequestLang(r *http.Request) (lang string, explicit bool) {
+	if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
+		if matched := locales.MatchAcceptLanguage(q, ""); matched != "" {
+			return matched, true
+		}
+	}
+	return locales.MatchAcceptLanguage(r.Header.Get("Accept-Language"), i18n.Locale()), false
+}
+
+type mobileStrings struct {
+	Title          string `json:"title"`
+	Badge          string `json:"badge"`
+	Heading        string `json:"heading"`
+	Subtitle       string `json:"subtitle"`
+	PickBtn        string `json:"pickBtn"`
+	Preparing      string `json:"preparing"`
+	Tip            string `json:"tip"`
+	Sending        string `json:"sending"`
+	Skipped        string `json:"skipped"`
+	Failed         string `json:"failed"`
+	DoneSent       string `json:"doneSent"`
+	DoneUnit       string `json:"doneUnit"`
+	SkippedPrefix  string `json:"skippedPrefix"`
+	LangLabel      string `json:"langLabel"`
+	QueueHeader    string `json:"queueHeader"`
+	StartUpload    string `json:"startUpload"`
+	AddMore        string `json:"addMore"`
+	ClearQueue     string `json:"clearQueue"`
+	RemoveItem     string `json:"removeItem"`
+	ReceiptTitle   string `json:"receiptTitle"`
+	ReceiptBody    string `json:"receiptBody"`
+	ReceiptDates   string `json:"receiptDates"`
+	ReceiptTip     string `json:"receiptTip"`
+	ReceiptWaiting string `json:"receiptWaiting"`
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	rcpt := s.Receipt()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"received":       s.received.Load(),
+		"archivedCount":  rcpt.ArchivedCount,
+		"duplicateCount": rcpt.DuplicateCount,
+		"minDate":        rcpt.MinDate,
+		"maxDate":        rcpt.MaxDate,
+		"updatedAt":      rcpt.UpdatedAt,
+	})
+}
+
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	lang := locales.MatchAcceptLanguage(r.Header.Get("Accept-Language"), i18n.Locale())
+	lang, explicit := resolveRequestLang(r)
 	m := locales.In(lang)
 
-	jsStrings, _ := json.Marshal(map[string]string{
-		"sending":       m.MobileSending(),
-		"skipped":       m.MobileSkipped(),
-		"failed":        m.MobileFailed(),
-		"doneSent":      m.MobileDoneSent(),
-		"doneUnit":      m.MobileDoneUnit(),
-		"skippedPrefix": m.MobileDoneSkippedPrefix(),
-	})
+	allPacks := make(map[string]mobileStrings, len(locales.SupportedLanguages))
+	var optionsHTML strings.Builder
+	for _, opt := range locales.SupportedLanguages {
+		lm := locales.In(opt.Tag)
+		allPacks[opt.Tag] = mobileStrings{
+			Title:          lm.MobileTitle(),
+			Badge:          lm.MobileBadge(),
+			Heading:        lm.MobileHeading(),
+			Subtitle:       lm.MobileSubtitle(),
+			PickBtn:        lm.MobilePickBtn(),
+			Preparing:      lm.MobilePreparing(),
+			Tip:            lm.MobileTip(),
+			Sending:        lm.MobileSending(),
+			Skipped:        lm.MobileSkipped(),
+			Failed:         lm.MobileFailed(),
+			DoneSent:       lm.MobileDoneSent(),
+			DoneUnit:       lm.MobileDoneUnit(),
+			SkippedPrefix:  lm.MobileDoneSkippedPrefix(),
+			LangLabel:      lm.LangSelectorLabel(),
+			QueueHeader:    lm.MobileQueueHeader(),
+			StartUpload:    lm.MobileStartUpload(),
+			AddMore:        lm.MobileAddMore(),
+			ClearQueue:     lm.MobileClearQueue(),
+			RemoveItem:     lm.MobileRemoveItem(),
+			ReceiptTitle:   lm.MobileReceiptTitle(),
+			ReceiptBody:    lm.MobileReceiptBody(),
+			ReceiptDates:   lm.MobileReceiptDates(),
+			ReceiptTip:     lm.MobileReceiptTip(),
+			ReceiptWaiting: lm.MobileReceiptWaiting(),
+		}
+		selAttr := ""
+		if opt.Tag == lang {
+			selAttr = " selected"
+		}
+		fmt.Fprintf(&optionsHTML, `<option value="%s"%s>%s</option>`,
+			html.EscapeString(opt.Tag), selAttr, html.EscapeString(opt.Autonym))
+	}
+
+	allPacksJSON, _ := json.Marshal(allPacks)
+	initialLangJSON, _ := json.Marshal(lang)
+	explicitFlag := "false"
+	if explicit {
+		explicitFlag = "true"
+	}
 
 	replacer := strings.NewReplacer(
 		"__HTML_LANG__", html.EscapeString(lang),
 		"__UPLOAD_ENDPOINT__", "/s/"+s.token+"/upload",
+		"__STATUS_ENDPOINT__", "/s/"+s.token+"/status",
 		"__MOBILE_TITLE__", html.EscapeString(m.MobileTitle()),
 		"__MOBILE_BADGE__", html.EscapeString(m.MobileBadge()),
 		"__MOBILE_HEADING__", html.EscapeString(m.MobileHeading()),
@@ -189,7 +313,11 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		"__MOBILE_PICK_BTN__", html.EscapeString(m.MobilePickBtn()),
 		"__MOBILE_PREPARING__", html.EscapeString(m.MobilePreparing()),
 		"__MOBILE_TIP__", html.EscapeString(m.MobileTip()),
-		"__JS_I18N__", string(jsStrings),
+		"__LANG_LABEL__", html.EscapeString(m.LangSelectorLabel()),
+		"__LANG_OPTIONS__", optionsHTML.String(),
+		"__INITIAL_LANG__", string(initialLangJSON),
+		"__EXPLICIT_LANG__", explicitFlag,
+		"__ALL_I18N__", string(allPacksJSON),
 	)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -204,7 +332,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.Body.Close()
 
-	lang := locales.MatchAcceptLanguage(r.Header.Get("Accept-Language"), i18n.Locale())
+	lang, _ := resolveRequestLang(r)
 	m := locales.In(lang)
 
 	rawName := strings.TrimSpace(r.URL.Query().Get("name"))
@@ -394,11 +522,19 @@ const mobileUploadHTML = `<!DOCTYPE html>
     width: 100%; max-width: 440px; background: #1e293b; border: 1px solid #334155;
     border-radius: 20px; padding: 24px 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.35);
   }
+  .top-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
   .badge {
     display: inline-block; padding: 4px 10px; border-radius: 999px;
     background: rgba(59,130,246,0.18); color: #60a5fa; font-size: 12px; font-weight: 600;
   }
-  h1 { font-size: 22px; margin-top: 10px; font-weight: 700; }
+  .lang-select {
+    background: #0f172a; color: #e2e8f0; border: 1px solid #334155; border-radius: 999px;
+    padding: 5px 10px; font-size: 12px; font-weight: 500; cursor: pointer; outline: none;
+  }
+  .lang-select:focus { border-color: #3b82f6; }
+  h1 { font-size: 22px; margin-top: 12px; font-weight: 700; }
   p.sub { color: #94a3b8; font-size: 14px; line-height: 1.5; margin-top: 6px; }
   .btn {
     display: flex; align-items: center; justify-content: center; width: 100%;
@@ -408,12 +544,49 @@ const mobileUploadHTML = `<!DOCTYPE html>
   }
   .btn:active { opacity: 0.85; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-secondary {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 9px 14px; border-radius: 10px; border: 1px solid #334155;
+    background: #0f172a; color: #e2e8f0; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
   input[type=file] { display: none; }
-  .progress-wrap { margin-top: 20px; display: none; }
+  .queue-wrap { margin-top: 16px; display: none; }
+  .queue-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: #cbd5e1; font-weight: 600; }
+  .queue-actions { display: flex; gap: 8px; }
+  .queue-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .q-item {
+    display: flex; align-items: center; gap: 10px; padding: 7px 9px;
+    border-radius: 10px; background: rgba(15,23,42,0.75); border: 1px solid #334155;
+  }
+  .q-thumb {
+    width: 40px; height: 40px; border-radius: 7px; object-fit: cover; flex-shrink: 0;
+    background: #0f172a; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: #60a5fa; font-weight: 700;
+  }
+  .q-info { flex: 1; min-width: 0; }
+  .q-name { font-size: 13px; color: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-size { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+  .q-rm {
+    border: none; background: rgba(239,68,68,0.16); color: #fca5a5;
+    border-radius: 8px; padding: 5px 9px; font-size: 12px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+  }
+  .progress-wrap { margin-top: 18px; display: none; }
   .bar-bg { width: 100%; height: 10px; background: #0f172a; border-radius: 999px; overflow: hidden; margin-top: 8px; }
   .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg,#3b82f6,#22c55e); transition: width 0.15s; }
   .stat { display: flex; justify-content: space-between; font-size: 13px; color: #cbd5e1; }
-  .log { margin-top: 16px; max-height: 220px; overflow-y: auto; font-size: 12px; color: #94a3b8; line-height: 1.7; }
+  .receipt {
+    margin-top: 16px; display: none; padding: 14px; border-radius: 12px;
+    background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.38);
+  }
+  .receipt.waiting {
+    background: rgba(59,130,246,0.12); border-color: rgba(59,130,246,0.35);
+  }
+  .receipt-title { font-size: 14px; font-weight: 700; color: #4ade80; }
+  .receipt.waiting .receipt-title { color: #60a5fa; }
+  .receipt-body { font-size: 13px; color: #e2e8f0; margin-top: 5px; line-height: 1.5; }
+  .receipt-note { font-size: 12px; color: #94a3b8; margin-top: 6px; line-height: 1.45; }
+  .log { margin-top: 14px; max-height: 200px; overflow-y: auto; font-size: 12px; color: #94a3b8; line-height: 1.7; }
   .ok { color: #4ade80; }
   .skip { color: #fbbf24; }
   .tip { margin-top: 16px; padding: 12px; border-radius: 10px; background: rgba(15,23,42,0.6); font-size: 12px; color: #94a3b8; line-height: 1.5; }
@@ -421,14 +594,29 @@ const mobileUploadHTML = `<!DOCTYPE html>
 </head>
 <body>
   <div class="card">
-    <span class="badge">__MOBILE_BADGE__</span>
-    <h1>__MOBILE_HEADING__</h1>
-    <p class="sub">__MOBILE_SUBTITLE__</p>
+    <div class="top-row">
+      <span class="badge" id="badgeText">__MOBILE_BADGE__</span>
+      <select class="lang-select" id="langSelect" aria-label="__LANG_LABEL__">__LANG_OPTIONS__</select>
+    </div>
+    <h1 id="headingText">__MOBILE_HEADING__</h1>
+    <p class="sub" id="subtitleText">__MOBILE_SUBTITLE__</p>
 
     <label class="btn" id="pickLabel">
-      <span>__MOBILE_PICK_BTN__</span>
+      <span id="pickBtnText">__MOBILE_PICK_BTN__</span>
       <input type="file" id="fileInput" multiple accept="image/*,video/*,.heic,.heif,.dng,.mov,.mp4">
     </label>
+
+    <div class="queue-wrap" id="queueWrap">
+      <div class="queue-head">
+        <span id="queueHeaderText"></span>
+        <div class="queue-actions">
+          <button type="button" class="btn-secondary" id="addMoreBtn"></button>
+          <button type="button" class="btn-secondary" id="clearQueueBtn"></button>
+        </div>
+      </div>
+      <div class="queue-list" id="queueList"></div>
+      <button type="button" class="btn" id="startUploadBtn"></button>
+    </div>
 
     <div class="progress-wrap" id="progWrap">
       <div class="stat">
@@ -438,21 +626,219 @@ const mobileUploadHTML = `<!DOCTYPE html>
       <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
     </div>
 
+    <div class="receipt" id="receiptBox">
+      <div class="receipt-title" id="receiptTitle"></div>
+      <div class="receipt-body" id="receiptBody"></div>
+      <div class="receipt-note" id="receiptNote"></div>
+    </div>
+
     <div class="log" id="logBox"></div>
 
-    <div class="tip">__MOBILE_TIP__</div>
+    <div class="tip" id="tipText">__MOBILE_TIP__</div>
   </div>
 
 <script>
 const endpoint = "__UPLOAD_ENDPOINT__";
-const I18N = __JS_I18N__;
+const statusEndpoint = "__STATUS_ENDPOINT__";
+const ALL_I18N = __ALL_I18N__;
+const hasExplicitLang = __EXPLICIT_LANG__;
+let currentLang = __INITIAL_LANG__;
+let I18N = ALL_I18N[currentLang] || ALL_I18N.en;
+
+const langSelect = document.getElementById("langSelect");
+const badgeText = document.getElementById("badgeText");
+const headingText = document.getElementById("headingText");
+const subtitleText = document.getElementById("subtitleText");
+const pickBtnText = document.getElementById("pickBtnText");
+const tipText = document.getElementById("tipText");
 const input = document.getElementById("fileInput");
 const label = document.getElementById("pickLabel");
+const queueWrap = document.getElementById("queueWrap");
+const queueHeaderText = document.getElementById("queueHeaderText");
+const queueList = document.getElementById("queueList");
+const addMoreBtn = document.getElementById("addMoreBtn");
+const clearQueueBtn = document.getElementById("clearQueueBtn");
+const startUploadBtn = document.getElementById("startUploadBtn");
 const progWrap = document.getElementById("progWrap");
 const progText = document.getElementById("progText");
 const progPct = document.getElementById("progPct");
 const barFill = document.getElementById("barFill");
+const receiptBox = document.getElementById("receiptBox");
+const receiptTitle = document.getElementById("receiptTitle");
+const receiptBody = document.getElementById("receiptBody");
+const receiptNote = document.getElementById("receiptNote");
 const logBox = document.getElementById("logBox");
+
+let queue = []; // { file, thumbUrl }
+let uploading = false;
+let lastReceipt = null;
+let pollTimer = null;
+
+function fmtBytes(n) {
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+  return n + " B";
+}
+
+function renderQueue() {
+  queueList.innerHTML = "";
+  if (queue.length === 0) {
+    queueWrap.style.display = "none";
+    label.style.display = "flex";
+    return;
+  }
+  label.style.display = "none";
+  queueWrap.style.display = "block";
+  queueHeaderText.textContent = I18N.queueHeader + " (" + queue.length + ")";
+  addMoreBtn.textContent = I18N.addMore;
+  clearQueueBtn.textContent = I18N.clearQueue;
+  startUploadBtn.textContent = I18N.startUpload + " (" + queue.length + ")";
+  startUploadBtn.disabled = uploading;
+  addMoreBtn.disabled = uploading;
+  clearQueueBtn.disabled = uploading;
+
+  queue.forEach((entry, idx) => {
+    const row = document.createElement("div");
+    row.className = "q-item";
+
+    if (entry.thumbUrl) {
+      const img = document.createElement("img");
+      img.className = "q-thumb";
+      img.src = entry.thumbUrl;
+      img.alt = "";
+      row.appendChild(img);
+    } else {
+      const box = document.createElement("div");
+      box.className = "q-thumb";
+      const ext = (entry.file.name.split(".").pop() || "FILE").toUpperCase().slice(0, 4);
+      box.textContent = ext;
+      row.appendChild(box);
+    }
+
+    const info = document.createElement("div");
+    info.className = "q-info";
+    const nm = document.createElement("div");
+    nm.className = "q-name";
+    nm.textContent = entry.file.name;
+    const sz = document.createElement("div");
+    sz.className = "q-size";
+    sz.textContent = fmtBytes(entry.file.size);
+    info.appendChild(nm);
+    info.appendChild(sz);
+    row.appendChild(info);
+
+    if (!uploading) {
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.className = "q-rm";
+      rm.textContent = I18N.removeItem;
+      rm.addEventListener("click", () => {
+        if (entry.thumbUrl) URL.revokeObjectURL(entry.thumbUrl);
+        queue.splice(idx, 1);
+        renderQueue();
+      });
+      row.appendChild(rm);
+    }
+    queueList.appendChild(row);
+  });
+}
+
+function clearQueue() {
+  queue.forEach((e) => { if (e.thumbUrl) URL.revokeObjectURL(e.thumbUrl); });
+  queue = [];
+  renderQueue();
+}
+
+function renderReceipt() {
+  if (!lastReceipt) return;
+  receiptBox.style.display = "block";
+  if (lastReceipt.archivedCount > 0) {
+    receiptBox.classList.remove("waiting");
+    receiptTitle.textContent = "✓ " + I18N.receiptTitle;
+    let body = I18N.receiptBody + " " + lastReceipt.archivedCount + " " + I18N.doneUnit;
+    if (lastReceipt.minDate) {
+      const range = lastReceipt.maxDate && lastReceipt.maxDate !== lastReceipt.minDate
+        ? lastReceipt.minDate + " ~ " + lastReceipt.maxDate
+        : lastReceipt.minDate;
+      body += " · " + I18N.receiptDates + " " + range;
+    }
+    receiptBody.textContent = body;
+    receiptNote.textContent = I18N.receiptTip;
+  } else {
+    receiptBox.classList.add("waiting");
+    receiptTitle.textContent = I18N.receiptTitle;
+    receiptBody.textContent = I18N.receiptWaiting;
+    receiptNote.textContent = I18N.receiptTip;
+  }
+}
+
+async function pollStatus() {
+  try {
+    const resp = await fetch(statusEndpoint, { cache: "no-store" });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    lastReceipt = data;
+    renderReceipt();
+  } catch (_) {}
+}
+
+function startStatusPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollStatus();
+  let ticks = 0;
+  pollTimer = setInterval(() => {
+    ticks++;
+    pollStatus();
+    if (ticks >= 45) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }, 2000);
+}
+
+function applyLang(tag, persist) {
+  const pack = ALL_I18N[tag];
+  if (!pack) return;
+  currentLang = tag;
+  I18N = pack;
+  document.documentElement.lang = tag;
+  document.title = pack.title;
+  badgeText.textContent = pack.badge;
+  headingText.textContent = pack.heading;
+  subtitleText.textContent = pack.subtitle;
+  pickBtnText.textContent = pack.pickBtn;
+  tipText.textContent = pack.tip;
+  langSelect.setAttribute("aria-label", pack.langLabel);
+  if (langSelect.value !== tag) langSelect.value = tag;
+  if (progWrap.style.display === "none" || !progWrap.style.display) {
+    progText.textContent = pack.preparing;
+  }
+  renderQueue();
+  renderReceipt();
+  if (persist) {
+    try { localStorage.setItem("lumio_lang", tag); } catch (_) {}
+  }
+}
+
+if (!hasExplicitLang) {
+  try {
+    const saved = localStorage.getItem("lumio_lang");
+    if (saved && ALL_I18N[saved]) applyLang(saved, false);
+  } catch (_) {}
+}
+
+langSelect.addEventListener("change", () => {
+  applyLang(langSelect.value, true);
+});
+
+addMoreBtn.addEventListener("click", () => {
+  if (!uploading) input.click();
+});
+
+clearQueueBtn.addEventListener("click", () => {
+  if (!uploading) clearQueue();
+});
 
 function addLog(msg, cls) {
   const d = document.createElement("div");
@@ -461,28 +847,50 @@ function addLog(msg, cls) {
   logBox.prepend(d);
 }
 
-input.addEventListener("change", async () => {
+input.addEventListener("change", () => {
   const files = Array.from(input.files || []);
   if (!files.length) return;
+  const seen = new Set(queue.map((e) => e.file.name + "|" + e.file.size + "|" + e.file.lastModified));
+  for (const f of files) {
+    const k = f.name + "|" + f.size + "|" + f.lastModified;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    let thumbUrl = "";
+    if (f.type && f.type.startsWith("image/")) {
+      try { thumbUrl = URL.createObjectURL(f); } catch (_) {}
+    }
+    queue.push({ file: f, thumbUrl });
+  }
+  input.value = "";
+  renderQueue();
+});
+
+startUploadBtn.addEventListener("click", async () => {
+  if (uploading || queue.length === 0) return;
+  const batchFiles = queue.map((e) => e.file);
+  uploading = true;
   input.disabled = true;
-  label.style.opacity = "0.55";
+  renderQueue();
   progWrap.style.display = "block";
+  barFill.style.width = "0%";
+  progPct.textContent = "0%";
 
   const batch = Date.now().toString(36);
   let sent = 0, skipped = 0;
-  for (let i = 0; i < files.length; i++) {
-    const f = files[i];
-    progText.textContent = I18N.sending + " (" + (i + 1) + "/" + files.length + "): " + f.name;
+  for (let i = 0; i < batchFiles.length; i++) {
+    const f = batchFiles[i];
+    progText.textContent = I18N.sending + " (" + (i + 1) + "/" + batchFiles.length + "): " + f.name;
     const url = endpoint + "?name=" + encodeURIComponent(f.name)
       + "&lastModified=" + encodeURIComponent(f.lastModified || 0)
-      + "&batch=" + encodeURIComponent(batch);
+      + "&batch=" + encodeURIComponent(batch)
+      + "&lang=" + encodeURIComponent(currentLang);
 
     await new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url, true);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable) {
-          const overall = ((i + ev.loaded / ev.total) / files.length) * 100;
+          const overall = ((i + ev.loaded / ev.total) / batchFiles.length) * 100;
           progPct.textContent = Math.round(overall) + "%";
           barFill.style.width = overall.toFixed(1) + "%";
         }
@@ -498,7 +906,12 @@ input.addEventListener("change", async () => {
           }
         } else {
           skipped++;
-          addLog(I18N.skipped + ": " + f.name, "skip");
+          let detail = I18N.skipped + ": " + f.name;
+          try {
+            const r = JSON.parse(xhr.responseText);
+            if (r && r.error) detail = r.error;
+          } catch (_) {}
+          addLog(detail, "skip");
         }
         resolve();
       };
@@ -514,9 +927,14 @@ input.addEventListener("change", async () => {
   barFill.style.width = "100%";
   progPct.textContent = "100%";
   progText.textContent = I18N.doneSent + " " + sent + " " + I18N.doneUnit + (skipped ? " (" + I18N.skippedPrefix + " " + skipped + ")" : "");
-  input.value = "";
+  uploading = false;
   input.disabled = false;
-  label.style.opacity = "1";
+  clearQueue();
+  if (sent > 0) {
+    lastReceipt = lastReceipt || { archivedCount: 0 };
+    renderReceipt();
+    startStatusPolling();
+  }
 });
 </script>
 </body>

@@ -1886,3 +1886,567 @@ func MobileSourcePrefix(name string) string { return In(i18n.Locale()).MobileSou
 func (msgs Messages) MobileSourcePrefix(name string) string {
 	return Catalog.Format(msgs.locale, "mobileSourcePrefix", map[string]any{"name": name})
 }
+
+// NamingDeleteDeviceTitle says "Delete device originals after archiving"
+// in the language the app shows.
+func NamingDeleteDeviceTitle() string { return In(i18n.Locale()).NamingDeleteDeviceTitle() }
+
+// NamingDeleteDeviceTitle says "Delete device originals after archiving"
+// in the language of msgs.
+func (msgs Messages) NamingDeleteDeviceTitle() string {
+	return Catalog.Format(msgs.locale, "namingDeleteDeviceTitle", nil)
+}
+
+// NamingDeleteDeviceDesc says "Android ADB & SD cards only · iPhone deletion is not supported"
+// in the language the app shows.
+func NamingDeleteDeviceDesc() string { return In(i18n.Locale()).NamingDeleteDeviceDesc() }
+
+// NamingDeleteDeviceDesc says "Android ADB & SD cards only · iPhone deletion is not supported"
+// in the language of msgs.
+func (msgs Messages) NamingDeleteDeviceDesc() string {
+	return Catalog.Format(msgs.locale, "namingDeleteDeviceDesc", nil)
+}
+
+// ConfirmDeleteDeviceTitle says "Confirm Deleting Device Originals"
+// in the language the app shows.
+func ConfirmDeleteDeviceTitle() string { return In(i18n.Locale()).ConfirmDeleteDeviceTitle() }
+
+// ConfirmDeleteDeviceTitle says "Confirm Deleting Device Originals"
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteDeviceTitle() string {
+	return Catalog.Format(msgs.locale, "confirmDeleteDeviceTitle", nil)
+}
+
+// ConfirmDeleteDeviceMsg says "{count, plural, one {Delete # original file from the connected Android / storage device after archiving?} other {Dele…"
+// in the language the app shows.
+func ConfirmDeleteDeviceMsg(count int) string { return In(i18n.Locale()).ConfirmDeleteDeviceMsg(count) }
+
+// ConfirmDeleteDeviceMsg says "{count, plural, one {Delete # original file from the connected Android / storage device after archiving?} other {Dele…"
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteDeviceMsg(count int) string {
+	return Catalog.Format(msgs.locale, "confirmDeleteDeviceMsg", map[string]any{"count": count})
+}
+
+// ConfirmDeleteDeviceDetail says "Only files verified as archived will be deleted. Failed files and iPhone originals are never deleted."
+// in the language the app shows.
+func ConfirmDeleteDeviceDetail() string { return In(i18n.Locale()).ConfirmDeleteDeviceDetail() }
+
+// ConfirmDeleteDeviceDetail says "Only files verified as archived will be deleted. Failed files and iPhone originals are never deleted."
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteDeviceDetail() string {
+	return Catalog.Format(msgs.locale, "confirmDeleteDeviceDetail", nil)
+}
+
+// ConfirmDeleteBtn says "Delete"
+// in the language the app shows.
+func ConfirmDeleteBtn() string { return In(i18n.Locale()).ConfirmDeleteBtn() }
+
+// ConfirmDeleteBtn says "Delete"
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteBtn() string {
+	return Catalog.Format(msgs.locale, "confirmDeleteBtn", nil)
+}
+
+// ConfirmCancelBtn says "Cancel"
+// in the language the app shows.
+func ConfirmCancelBtn() string { return In(i18n.Locale()).ConfirmCancelBtn() }
+
+// ConfirmCancelBtn says "Cancel"
+// in the language of msgs.
+func (msgs Messages) ConfirmCancelBtn() string {
+	return Catalog.Format(msgs.locale, "confirmCancelBtn", nil)
+}
+
+// ProgressDeletingDevice says "Deleting verified originals from device"
+// in the language the app shows.
+func ProgressDeletingDevice() string { return In(i18n.Locale()).ProgressDeletingDevice() }
+
+// ProgressDeletingDevice says "Deleting verified originals from device"
+// in the language of msgs.
+func (msgs Messages) ProgressDeletingDevice() string {
+	return Catalog.Format(msgs.locale, "progressDeletingDevice", nil)
+}
+
+// BannerOrganizeDoneDeleted says "Done! Archived {completed} files into {months} month folders ({duplicates} duplicates skipped, {deleted} device origi…"
+// in the language the app shows.
+func BannerOrganizeDoneDeleted(completed int, months int, duplicates int, deleted int, elapsed string) string {
+	return In(i18n.Locale()).BannerOrganizeDoneDeleted(completed, months, duplicates, deleted, elapsed)
+}
+
+// BannerOrganizeDoneDeleted says "Done! Archived {completed} files into {months} month folders ({duplicates} duplicates skipped, {deleted} device origi…"
+// in the language of msgs.
+func (msgs Messages) BannerOrganizeDoneDeleted(completed int, months int, duplicates int, deleted int, elapsed string) string {
+	return Catalog.Format(msgs.locale, "bannerOrganizeDoneDeleted", map[string]any{"completed": completed, "months": months, "duplicates": duplicates, "deleted": deleted, "elapsed": elapsed})
+}
+
+// DevNoDeleteIOS says "iPhone does not support deleting device originals (read-only)"
+// in the language the app shows.
+func DevNoDeleteIOS() string { return In(i18n.Locale()).DevNoDeleteIOS() }
+
+// DevNoDeleteIOS says "iPhone does not support deleting device originals (read-only)"
+// in the language of msgs.
+func (msgs Messages) DevNoDeleteIOS() string {
+	return Catalog.Format(msgs.locale, "devNoDeleteIOS", nil)
+}
+
+// MenuRemoveFromList says "Remove from List"
+// in the language the app shows.
+func MenuRemoveFromList() string { return In(i18n.Locale()).MenuRemoveFromList() }
+
+// MenuRemoveFromList says "Remove from List"
+// in the language of msgs.
+func (msgs Messages) MenuRemoveFromList() string {
+	return Catalog.Format(msgs.locale, "menuRemoveFromList", nil)
+}
+
+// MenuDeleteArchived says "Delete Archived File…"
+// in the language the app shows.
+func MenuDeleteArchived() string { return In(i18n.Locale()).MenuDeleteArchived() }
+
+// MenuDeleteArchived says "Delete Archived File…"
+// in the language of msgs.
+func (msgs Messages) MenuDeleteArchived() string {
+	return Catalog.Format(msgs.locale, "menuDeleteArchived", nil)
+}
+
+// MenuTrashLocal says "Move Original File to Trash…"
+// in the language the app shows.
+func MenuTrashLocal() string { return In(i18n.Locale()).MenuTrashLocal() }
+
+// MenuTrashLocal says "Move Original File to Trash…"
+// in the language of msgs.
+func (msgs Messages) MenuTrashLocal() string {
+	return Catalog.Format(msgs.locale, "menuTrashLocal", nil)
+}
+
+// ConfirmDeleteArchivedTitle says "Delete Archived File"
+// in the language the app shows.
+func ConfirmDeleteArchivedTitle() string { return In(i18n.Locale()).ConfirmDeleteArchivedTitle() }
+
+// ConfirmDeleteArchivedTitle says "Delete Archived File"
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteArchivedTitle() string {
+	return Catalog.Format(msgs.locale, "confirmDeleteArchivedTitle", nil)
+}
+
+// ConfirmDeleteArchivedMsg says "Delete archived file \"{name}\"?"
+// in the language the app shows.
+func ConfirmDeleteArchivedMsg(name string) string {
+	return In(i18n.Locale()).ConfirmDeleteArchivedMsg(name)
+}
+
+// ConfirmDeleteArchivedMsg says "Delete archived file \"{name}\"?"
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteArchivedMsg(name string) string {
+	return Catalog.Format(msgs.locale, "confirmDeleteArchivedMsg", map[string]any{"name": name})
+}
+
+// ConfirmDeleteArchivedDetail says "The file will be moved to Trash / Recycle Bin."
+// in the language the app shows.
+func ConfirmDeleteArchivedDetail() string { return In(i18n.Locale()).ConfirmDeleteArchivedDetail() }
+
+// ConfirmDeleteArchivedDetail says "The file will be moved to Trash / Recycle Bin."
+// in the language of msgs.
+func (msgs Messages) ConfirmDeleteArchivedDetail() string {
+	return Catalog.Format(msgs.locale, "confirmDeleteArchivedDetail", nil)
+}
+
+// ConfirmTrashLocalTitle says "Move Original File to Trash"
+// in the language the app shows.
+func ConfirmTrashLocalTitle() string { return In(i18n.Locale()).ConfirmTrashLocalTitle() }
+
+// ConfirmTrashLocalTitle says "Move Original File to Trash"
+// in the language of msgs.
+func (msgs Messages) ConfirmTrashLocalTitle() string {
+	return Catalog.Format(msgs.locale, "confirmTrashLocalTitle", nil)
+}
+
+// ConfirmTrashLocalMsg says "Move original file \"{name}\" to Trash?"
+// in the language the app shows.
+func ConfirmTrashLocalMsg(name string) string { return In(i18n.Locale()).ConfirmTrashLocalMsg(name) }
+
+// ConfirmTrashLocalMsg says "Move original file \"{name}\" to Trash?"
+// in the language of msgs.
+func (msgs Messages) ConfirmTrashLocalMsg(name string) string {
+	return Catalog.Format(msgs.locale, "confirmTrashLocalMsg", map[string]any{"name": name})
+}
+
+// ConfirmTrashLocalDetail says "This moves the local source file to Trash and removes it from the list."
+// in the language the app shows.
+func ConfirmTrashLocalDetail() string { return In(i18n.Locale()).ConfirmTrashLocalDetail() }
+
+// ConfirmTrashLocalDetail says "This moves the local source file to Trash and removes it from the list."
+// in the language of msgs.
+func (msgs Messages) ConfirmTrashLocalDetail() string {
+	return Catalog.Format(msgs.locale, "confirmTrashLocalDetail", nil)
+}
+
+// BannerItemRemoved says "Removed \"{name}\" from the list"
+// in the language the app shows.
+func BannerItemRemoved(name string) string { return In(i18n.Locale()).BannerItemRemoved(name) }
+
+// BannerItemRemoved says "Removed \"{name}\" from the list"
+// in the language of msgs.
+func (msgs Messages) BannerItemRemoved(name string) string {
+	return Catalog.Format(msgs.locale, "bannerItemRemoved", map[string]any{"name": name})
+}
+
+// BannerFileTrashed says "Moved \"{name}\" to Trash"
+// in the language the app shows.
+func BannerFileTrashed(name string) string { return In(i18n.Locale()).BannerFileTrashed(name) }
+
+// BannerFileTrashed says "Moved \"{name}\" to Trash"
+// in the language of msgs.
+func (msgs Messages) BannerFileTrashed(name string) string {
+	return Catalog.Format(msgs.locale, "bannerFileTrashed", map[string]any{"name": name})
+}
+
+// BannerDeleteFailed says "Delete failed: {err}"
+// in the language the app shows.
+func BannerDeleteFailed(err string) string { return In(i18n.Locale()).BannerDeleteFailed(err) }
+
+// BannerDeleteFailed says "Delete failed: {err}"
+// in the language of msgs.
+func (msgs Messages) BannerDeleteFailed(err string) string {
+	return Catalog.Format(msgs.locale, "bannerDeleteFailed", map[string]any{"err": err})
+}
+
+// PreviewToggleShow says "Preview"
+// in the language the app shows.
+func PreviewToggleShow() string { return In(i18n.Locale()).PreviewToggleShow() }
+
+// PreviewToggleShow says "Preview"
+// in the language of msgs.
+func (msgs Messages) PreviewToggleShow() string {
+	return Catalog.Format(msgs.locale, "previewToggleShow", nil)
+}
+
+// PreviewToggleHide says "Hide Preview"
+// in the language the app shows.
+func PreviewToggleHide() string { return In(i18n.Locale()).PreviewToggleHide() }
+
+// PreviewToggleHide says "Hide Preview"
+// in the language of msgs.
+func (msgs Messages) PreviewToggleHide() string {
+	return Catalog.Format(msgs.locale, "previewToggleHide", nil)
+}
+
+// PreviewTitle says "Media Preview"
+// in the language the app shows.
+func PreviewTitle() string { return In(i18n.Locale()).PreviewTitle() }
+
+// PreviewTitle says "Media Preview"
+// in the language of msgs.
+func (msgs Messages) PreviewTitle() string {
+	return Catalog.Format(msgs.locale, "previewTitle", nil)
+}
+
+// PreviewEmptyHint says "Select a photo or video in the list to preview"
+// in the language the app shows.
+func PreviewEmptyHint() string { return In(i18n.Locale()).PreviewEmptyHint() }
+
+// PreviewEmptyHint says "Select a photo or video in the list to preview"
+// in the language of msgs.
+func (msgs Messages) PreviewEmptyHint() string {
+	return Catalog.Format(msgs.locale, "previewEmptyHint", nil)
+}
+
+// PreviewLoading says "Loading preview…"
+// in the language the app shows.
+func PreviewLoading() string { return In(i18n.Locale()).PreviewLoading() }
+
+// PreviewLoading says "Loading preview…"
+// in the language of msgs.
+func (msgs Messages) PreviewLoading() string {
+	return Catalog.Format(msgs.locale, "previewLoading", nil)
+}
+
+// PreviewUnsupported says "In-app preview is unavailable for this format ({ext})"
+// in the language the app shows.
+func PreviewUnsupported(ext string) string { return In(i18n.Locale()).PreviewUnsupported(ext) }
+
+// PreviewUnsupported says "In-app preview is unavailable for this format ({ext})"
+// in the language of msgs.
+func (msgs Messages) PreviewUnsupported(ext string) string {
+	return Catalog.Format(msgs.locale, "previewUnsupported", map[string]any{"ext": ext})
+}
+
+// PreviewOpenExternal says "Open with System App"
+// in the language the app shows.
+func PreviewOpenExternal() string { return In(i18n.Locale()).PreviewOpenExternal() }
+
+// PreviewOpenExternal says "Open with System App"
+// in the language of msgs.
+func (msgs Messages) PreviewOpenExternal() string {
+	return Catalog.Format(msgs.locale, "previewOpenExternal", nil)
+}
+
+// PreviewPlay says "Play"
+// in the language the app shows.
+func PreviewPlay() string { return In(i18n.Locale()).PreviewPlay() }
+
+// PreviewPlay says "Play"
+// in the language of msgs.
+func (msgs Messages) PreviewPlay() string {
+	return Catalog.Format(msgs.locale, "previewPlay", nil)
+}
+
+// PreviewPause says "Pause"
+// in the language the app shows.
+func PreviewPause() string { return In(i18n.Locale()).PreviewPause() }
+
+// PreviewPause says "Pause"
+// in the language of msgs.
+func (msgs Messages) PreviewPause() string {
+	return Catalog.Format(msgs.locale, "previewPause", nil)
+}
+
+// PreviewMute says "Mute"
+// in the language the app shows.
+func PreviewMute() string { return In(i18n.Locale()).PreviewMute() }
+
+// PreviewMute says "Mute"
+// in the language of msgs.
+func (msgs Messages) PreviewMute() string {
+	return Catalog.Format(msgs.locale, "previewMute", nil)
+}
+
+// PreviewUnmute says "Unmute"
+// in the language the app shows.
+func PreviewUnmute() string { return In(i18n.Locale()).PreviewUnmute() }
+
+// PreviewUnmute says "Unmute"
+// in the language of msgs.
+func (msgs Messages) PreviewUnmute() string {
+	return Catalog.Format(msgs.locale, "previewUnmute", nil)
+}
+
+// PreviewMetaOrig says "Original"
+// in the language the app shows.
+func PreviewMetaOrig() string { return In(i18n.Locale()).PreviewMetaOrig() }
+
+// PreviewMetaOrig says "Original"
+// in the language of msgs.
+func (msgs Messages) PreviewMetaOrig() string {
+	return Catalog.Format(msgs.locale, "previewMetaOrig", nil)
+}
+
+// PreviewMetaDest says "Target"
+// in the language the app shows.
+func PreviewMetaDest() string { return In(i18n.Locale()).PreviewMetaDest() }
+
+// PreviewMetaDest says "Target"
+// in the language of msgs.
+func (msgs Messages) PreviewMetaDest() string {
+	return Catalog.Format(msgs.locale, "previewMetaDest", nil)
+}
+
+// PreviewMetaTime says "Captured"
+// in the language the app shows.
+func PreviewMetaTime() string { return In(i18n.Locale()).PreviewMetaTime() }
+
+// PreviewMetaTime says "Captured"
+// in the language of msgs.
+func (msgs Messages) PreviewMetaTime() string {
+	return Catalog.Format(msgs.locale, "previewMetaTime", nil)
+}
+
+// PreviewMetaSize says "Size"
+// in the language the app shows.
+func PreviewMetaSize() string { return In(i18n.Locale()).PreviewMetaSize() }
+
+// PreviewMetaSize says "Size"
+// in the language of msgs.
+func (msgs Messages) PreviewMetaSize() string {
+	return Catalog.Format(msgs.locale, "previewMetaSize", nil)
+}
+
+// PreviewMetaSource says "Source"
+// in the language the app shows.
+func PreviewMetaSource() string { return In(i18n.Locale()).PreviewMetaSource() }
+
+// PreviewMetaSource says "Source"
+// in the language of msgs.
+func (msgs Messages) PreviewMetaSource() string {
+	return Catalog.Format(msgs.locale, "previewMetaSource", nil)
+}
+
+// PreviewActionRemove says "Remove"
+// in the language the app shows.
+func PreviewActionRemove() string { return In(i18n.Locale()).PreviewActionRemove() }
+
+// PreviewActionRemove says "Remove"
+// in the language of msgs.
+func (msgs Messages) PreviewActionRemove() string {
+	return Catalog.Format(msgs.locale, "previewActionRemove", nil)
+}
+
+// PreviewActionTrashSrc says "Trash Original"
+// in the language the app shows.
+func PreviewActionTrashSrc() string { return In(i18n.Locale()).PreviewActionTrashSrc() }
+
+// PreviewActionTrashSrc says "Trash Original"
+// in the language of msgs.
+func (msgs Messages) PreviewActionTrashSrc() string {
+	return Catalog.Format(msgs.locale, "previewActionTrashSrc", nil)
+}
+
+// PreviewActionDeleteDest says "Delete Archived"
+// in the language the app shows.
+func PreviewActionDeleteDest() string { return In(i18n.Locale()).PreviewActionDeleteDest() }
+
+// PreviewActionDeleteDest says "Delete Archived"
+// in the language of msgs.
+func (msgs Messages) PreviewActionDeleteDest() string {
+	return Catalog.Format(msgs.locale, "previewActionDeleteDest", nil)
+}
+
+// MobileQueueHeader says "Selected files"
+// in the language the app shows.
+func MobileQueueHeader() string { return In(i18n.Locale()).MobileQueueHeader() }
+
+// MobileQueueHeader says "Selected files"
+// in the language of msgs.
+func (msgs Messages) MobileQueueHeader() string {
+	return Catalog.Format(msgs.locale, "mobileQueueHeader", nil)
+}
+
+// MobileStartUpload says "Start Upload"
+// in the language the app shows.
+func MobileStartUpload() string { return In(i18n.Locale()).MobileStartUpload() }
+
+// MobileStartUpload says "Start Upload"
+// in the language of msgs.
+func (msgs Messages) MobileStartUpload() string {
+	return Catalog.Format(msgs.locale, "mobileStartUpload", nil)
+}
+
+// MobileAddMore says "Add More"
+// in the language the app shows.
+func MobileAddMore() string { return In(i18n.Locale()).MobileAddMore() }
+
+// MobileAddMore says "Add More"
+// in the language of msgs.
+func (msgs Messages) MobileAddMore() string {
+	return Catalog.Format(msgs.locale, "mobileAddMore", nil)
+}
+
+// MobileClearQueue says "Clear"
+// in the language the app shows.
+func MobileClearQueue() string { return In(i18n.Locale()).MobileClearQueue() }
+
+// MobileClearQueue says "Clear"
+// in the language of msgs.
+func (msgs Messages) MobileClearQueue() string {
+	return Catalog.Format(msgs.locale, "mobileClearQueue", nil)
+}
+
+// MobileRemoveItem says "Remove"
+// in the language the app shows.
+func MobileRemoveItem() string { return In(i18n.Locale()).MobileRemoveItem() }
+
+// MobileRemoveItem says "Remove"
+// in the language of msgs.
+func (msgs Messages) MobileRemoveItem() string {
+	return Catalog.Format(msgs.locale, "mobileRemoveItem", nil)
+}
+
+// MobileReceiptTitle says "Archived on Computer"
+// in the language the app shows.
+func MobileReceiptTitle() string { return In(i18n.Locale()).MobileReceiptTitle() }
+
+// MobileReceiptTitle says "Archived on Computer"
+// in the language of msgs.
+func (msgs Messages) MobileReceiptTitle() string {
+	return Catalog.Format(msgs.locale, "mobileReceiptTitle", nil)
+}
+
+// MobileReceiptBody says "Safely archived:"
+// in the language the app shows.
+func MobileReceiptBody() string { return In(i18n.Locale()).MobileReceiptBody() }
+
+// MobileReceiptBody says "Safely archived:"
+// in the language of msgs.
+func (msgs Messages) MobileReceiptBody() string {
+	return Catalog.Format(msgs.locale, "mobileReceiptBody", nil)
+}
+
+// MobileReceiptDates says "Capture dates:"
+// in the language the app shows.
+func MobileReceiptDates() string { return In(i18n.Locale()).MobileReceiptDates() }
+
+// MobileReceiptDates says "Capture dates:"
+// in the language of msgs.
+func (msgs Messages) MobileReceiptDates() string {
+	return Catalog.Format(msgs.locale, "mobileReceiptDates", nil)
+}
+
+// MobileReceiptTip says "Mobile browsers cannot delete system album photos directly. You can safely delete these dates in your Photos app."
+// in the language the app shows.
+func MobileReceiptTip() string { return In(i18n.Locale()).MobileReceiptTip() }
+
+// MobileReceiptTip says "Mobile browsers cannot delete system album photos directly. You can safely delete these dates in your Photos app."
+// in the language of msgs.
+func (msgs Messages) MobileReceiptTip() string {
+	return Catalog.Format(msgs.locale, "mobileReceiptTip", nil)
+}
+
+// MobileReceiptWaiting says "Waiting for computer to finish archiving…"
+// in the language the app shows.
+func MobileReceiptWaiting() string { return In(i18n.Locale()).MobileReceiptWaiting() }
+
+// MobileReceiptWaiting says "Waiting for computer to finish archiving…"
+// in the language of msgs.
+func (msgs Messages) MobileReceiptWaiting() string {
+	return Catalog.Format(msgs.locale, "mobileReceiptWaiting", nil)
+}
+
+// TopHideSidebar says "Hide Settings"
+// in the language the app shows.
+func TopHideSidebar() string { return In(i18n.Locale()).TopHideSidebar() }
+
+// TopHideSidebar says "Hide Settings"
+// in the language of msgs.
+func (msgs Messages) TopHideSidebar() string {
+	return Catalog.Format(msgs.locale, "topHideSidebar", nil)
+}
+
+// TopShowSidebar says "Settings"
+// in the language the app shows.
+func TopShowSidebar() string { return In(i18n.Locale()).TopShowSidebar() }
+
+// TopShowSidebar says "Settings"
+// in the language of msgs.
+func (msgs Messages) TopShowSidebar() string {
+	return Catalog.Format(msgs.locale, "topShowSidebar", nil)
+}
+
+// PreviewPrev says "Prev"
+// in the language the app shows.
+func PreviewPrev() string { return In(i18n.Locale()).PreviewPrev() }
+
+// PreviewPrev says "Prev"
+// in the language of msgs.
+func (msgs Messages) PreviewPrev() string {
+	return Catalog.Format(msgs.locale, "previewPrev", nil)
+}
+
+// PreviewNext says "Next"
+// in the language the app shows.
+func PreviewNext() string { return In(i18n.Locale()).PreviewNext() }
+
+// PreviewNext says "Next"
+// in the language of msgs.
+func (msgs Messages) PreviewNext() string {
+	return Catalog.Format(msgs.locale, "previewNext", nil)
+}
+
+// PreviewPopupTitle says "Preview — {name}"
+// in the language the app shows.
+func PreviewPopupTitle(name string) string { return In(i18n.Locale()).PreviewPopupTitle(name) }
+
+// PreviewPopupTitle says "Preview — {name}"
+// in the language of msgs.
+func (msgs Messages) PreviewPopupTitle(name string) string {
+	return Catalog.Format(msgs.locale, "previewPopupTitle", map[string]any{"name": name})
+}

@@ -258,3 +258,82 @@ func pullADBFile(ctx context.Context, dev Device, remotePath, localDest string) 
 	}
 	return nil
 }
+
+func deleteADBFiles(ctx context.Context, toolPath, serial string, remotePaths []string, onEach func(name string)) (deleted int, failed int) {
+	adb := toolPath
+	if adb == "" {
+		adb = findADBPath()
+	}
+	if adb == "" || serial == "" || len(remotePaths) == 0 {
+		return 0, len(remotePaths)
+	}
+
+	const batchSize = 40
+	var deletedPaths []string
+	for start := 0; start < len(remotePaths); start += batchSize {
+		if ctx.Err() != nil {
+			break
+		}
+		end := min(start+batchSize, len(remotePaths))
+		chunk := remotePaths[start:end]
+		if runADBRm(ctx, adb, serial, chunk) == nil {
+			for _, p := range chunk {
+				deleted++
+				deletedPaths = append(deletedPaths, p)
+				if onEach != nil {
+					onEach(filepath.Base(p))
+				}
+			}
+			continue
+		}
+		// Fallback to per-file deletion so one error does not hide other successes.
+		for _, p := range chunk {
+			if ctx.Err() != nil {
+				break
+			}
+			if runADBRm(ctx, adb, serial, []string{p}) == nil {
+				deleted++
+				deletedPaths = append(deletedPaths, p)
+			} else {
+				failed++
+			}
+			if onEach != nil {
+				onEach(filepath.Base(p))
+			}
+		}
+	}
+
+	if len(deletedPaths) > 0 {
+		refreshAndroidMediaStore(ctx, adb, serial, deletedPaths)
+	}
+	return deleted, failed
+}
+
+func runADBRm(ctx context.Context, adb, serial string, paths []string) error {
+	quoted := make([]string, 0, len(paths))
+	for _, p := range paths {
+		escaped := strings.ReplaceAll(p, `'`, `'\''`)
+		quoted = append(quoted, "'"+escaped+"'")
+	}
+	cmd := exec.CommandContext(ctx, adb, "-s", serial, "shell", "rm -f "+strings.Join(quoted, " "))
+	hideCmdWindow(cmd)
+	return cmd.Run()
+}
+
+func refreshAndroidMediaStore(ctx context.Context, adb, serial string, deletedPaths []string) {
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// Android 10+ MediaStore volume rescan
+	cmd := exec.CommandContext(cctx, adb, "-s", serial, "shell", "content call --uri content://media/external --method scan_volume --arg external_primary")
+	hideCmdWindow(cmd)
+	_ = cmd.Run()
+
+	// Also broadcast MEDIA_SCANNER_SCAN_FILE for a small number of files (older Android versions)
+	limit := min(len(deletedPaths), 20)
+	for i := 0; i < limit; i++ {
+		escaped := strings.ReplaceAll(deletedPaths[i], `'`, `'\''`)
+		bc := exec.CommandContext(cctx, adb, "-s", serial, "shell", "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://"+escaped+"'")
+		hideCmdWindow(bc)
+		_ = bc.Run()
+	}
+}

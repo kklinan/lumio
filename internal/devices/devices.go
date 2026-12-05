@@ -194,6 +194,9 @@ func ScanAndStage(
 		items, err := organizer.ScanLocalPaths(ctx, []string{dev.MountRoot}, "", onProgress)
 		for i := range items {
 			items[i].ReadOnlySrc = true
+			items[i].DevicePlatform = string(dev.Platform)
+			items[i].DeviceTransport = string(dev.Transport)
+			items[i].DeviceSerial = dev.Serial
 		}
 		return items, "", err
 	}
@@ -308,12 +311,94 @@ func ScanAndStage(
 			Kind:          metaRes.Kind,
 			CaptureTime:   metaRes.CaptureTime,
 			TimeSource:    metaRes.Source,
-			ReadOnlySrc:   true,
-			DeleteStaged:  true,
+			ReadOnlySrc:      true,
+			DeleteStaged:     true,
+			DevicePlatform:   string(dev.Platform),
+			DeviceTransport:  string(dev.Transport),
+			DeviceSerial:     dev.Serial,
+			DeviceToolPath:   dev.ToolPath,
+			DeviceRemotePath: rf.RemotePath,
 		})
 	}
 
 	return items, stageDir, nil
+}
+
+// DeleteDeviceOriginals deletes verified original files on supported devices
+// (Android ADB and Mounted DCIM storage). iPhone/iOS items are strictly ignored.
+func DeleteDeviceOriginals(
+	ctx context.Context,
+	items []organizer.SourceItem,
+	onProgress func(organizer.ProgressEvent),
+) (deleted int, failed int) {
+	type adbKey struct {
+		tool   string
+		serial string
+	}
+	adbGroups := map[adbKey][]string{}
+	var mountedPaths []string
+
+	for _, it := range items {
+		if !it.CanDeleteDeviceOriginal() {
+			continue
+		}
+		switch it.DeviceTransport {
+		case string(TransportADB):
+			k := adbKey{tool: it.DeviceToolPath, serial: it.DeviceSerial}
+			adbGroups[k] = append(adbGroups[k], it.DeviceRemotePath)
+		case string(TransportMounted):
+			mountedPaths = append(mountedPaths, it.LocalPath)
+		}
+	}
+
+	total := len(mountedPaths)
+	for _, list := range adbGroups {
+		total += len(list)
+	}
+	if total == 0 {
+		return 0, 0
+	}
+
+	done := 0
+	for _, p := range mountedPaths {
+		if ctx.Err() != nil {
+			break
+		}
+		done++
+		if onProgress != nil {
+			onProgress(organizer.ProgressEvent{
+				Phase:       locales.ProgressDeletingDevice(),
+				Current:     done,
+				Total:       total,
+				CurrentFile: filepath.Base(p),
+			})
+		}
+		if err := os.Remove(p); err == nil || os.IsNotExist(err) {
+			deleted++
+		} else {
+			failed++
+		}
+	}
+
+	for key, paths := range adbGroups {
+		if ctx.Err() != nil {
+			break
+		}
+		d, f := deleteADBFiles(ctx, key.tool, key.serial, paths, func(file string) {
+			done++
+			if onProgress != nil {
+				onProgress(organizer.ProgressEvent{
+					Phase:       locales.ProgressDeletingDevice(),
+					Current:     done,
+					Total:       total,
+					CurrentFile: file,
+				})
+			}
+		})
+		deleted += d
+		failed += f
+	}
+	return deleted, failed
 }
 
 // DiagnosticSummary returns a concise human-readable summary of available USB helper tools on this OS.

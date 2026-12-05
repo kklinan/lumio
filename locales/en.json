@@ -404,5 +404,115 @@
     "placeholders": {
       "name": { "type": "String" }
     }
+  },
+
+  "namingDeleteDeviceTitle": "Delete device originals after archiving",
+  "namingDeleteDeviceDesc": "Android ADB & SD cards only · iPhone deletion is not supported",
+  "confirmDeleteDeviceTitle": "Confirm Deleting Device Originals",
+  "confirmDeleteDeviceMsg": "{count, plural, one {Delete # original file from the connected Android / storage device after archiving?} other {Delete # original files from the connected Android / storage device after archiving?}}",
+  "@confirmDeleteDeviceMsg": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "confirmDeleteDeviceDetail": "Only files verified as archived will be deleted. Failed files and iPhone originals are never deleted.",
+  "confirmDeleteBtn": "Delete",
+  "confirmCancelBtn": "Cancel",
+  "progressDeletingDevice": "Deleting verified originals from device",
+  "bannerOrganizeDoneDeleted": "Done! Archived {completed} files into {months} month folders ({duplicates} duplicates skipped, {deleted} device originals deleted, {elapsed})",
+  "@bannerOrganizeDoneDeleted": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "months": { "type": "int" },
+      "duplicates": { "type": "int" },
+      "deleted": { "type": "int" },
+      "elapsed": { "type": "String" }
+    }
+  },
+  "devNoDeleteIOS": "iPhone does not support deleting device originals (read-only)",
+
+  "menuRemoveFromList": "Remove from List",
+  "menuDeleteArchived": "Delete Archived File…",
+  "menuTrashLocal": "Move Original File to Trash…",
+  "confirmDeleteArchivedTitle": "Delete Archived File",
+  "confirmDeleteArchivedMsg": "Delete archived file \"{name}\"?",
+  "@confirmDeleteArchivedMsg": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "confirmDeleteArchivedDetail": "The file will be moved to Trash / Recycle Bin.",
+  "confirmTrashLocalTitle": "Move Original File to Trash",
+  "confirmTrashLocalMsg": "Move original file \"{name}\" to Trash?",
+  "@confirmTrashLocalMsg": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "confirmTrashLocalDetail": "This moves the local source file to Trash and removes it from the list.",
+  "bannerItemRemoved": "Removed \"{name}\" from the list",
+  "@bannerItemRemoved": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "bannerFileTrashed": "Moved \"{name}\" to Trash",
+  "@bannerFileTrashed": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "bannerDeleteFailed": "Delete failed: {err}",
+  "@bannerDeleteFailed": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+
+  "previewToggleShow": "Preview",
+  "previewToggleHide": "Hide Preview",
+  "previewTitle": "Media Preview",
+  "previewEmptyHint": "Select a photo or video in the list to preview",
+  "previewLoading": "Loading preview…",
+  "previewUnsupported": "In-app preview is unavailable for this format ({ext})",
+  "@previewUnsupported": {
+    "placeholders": {
+      "ext": { "type": "String" }
+    }
+  },
+  "previewOpenExternal": "Open with System App",
+  "previewPlay": "Play",
+  "previewPause": "Pause",
+  "previewMute": "Mute",
+  "previewUnmute": "Unmute",
+  "previewMetaOrig": "Original",
+  "previewMetaDest": "Target",
+  "previewMetaTime": "Captured",
+  "previewMetaSize": "Size",
+  "previewMetaSource": "Source",
+  "previewActionRemove": "Remove",
+  "previewActionTrashSrc": "Trash Original",
+  "previewActionDeleteDest": "Delete Archived",
+
+  "mobileQueueHeader": "Selected files",
+  "mobileStartUpload": "Start Upload",
+  "mobileAddMore": "Add More",
+  "mobileClearQueue": "Clear",
+  "mobileRemoveItem": "Remove",
+  "mobileReceiptTitle": "Archived on Computer",
+  "mobileReceiptBody": "Safely archived:",
+  "mobileReceiptDates": "Capture dates:",
+  "mobileReceiptTip": "Mobile browsers cannot delete system album photos directly. You can safely delete these dates in your Photos app.",
+  "mobileReceiptWaiting": "Waiting for computer to finish archiving…",
+
+  "topHideSidebar": "Hide Settings",
+  "topShowSidebar": "Settings",
+  "previewPrev": "Prev",
+  "previewNext": "Next",
+  "previewPopupTitle": "Preview — {name}",
+  "@previewPopupTitle": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
   }
 }

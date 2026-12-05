@@ -21,7 +21,12 @@ import (
 
 func (a *app) updateUI(fn func()) {
 	if a.win != nil {
-		a.win.Update(fn)
+		a.win.Update(func() {
+			fn()
+			if a.previewWin != nil {
+				a.previewWin.Invalidate()
+			}
+		})
 	} else {
 		fn()
 	}
@@ -57,6 +62,12 @@ func (a *app) setLanguage(tag string) {
 	if a.win != nil {
 		mygo.App.SetLocale(tag)
 		a.win.SetTitle(a.msgs(nil).AppWindowTitle())
+	}
+	if a.previewWin != nil {
+		title := a.previewWindowTitle()
+		a.previewWinTitle = title
+		a.previewWin.SetTitle(title)
+		a.previewWin.Invalidate()
 	}
 	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 }
@@ -294,6 +305,7 @@ func (a *app) clearItems() {
 	if a.busy {
 		return
 	}
+	a.clearPreviewMedia()
 	a.cleanupStagingDirs()
 	a.localRoots = nil
 	a.sourceItems = nil
@@ -303,6 +315,137 @@ func (a *app) clearItems() {
 	a.selectedRow = -1
 	a.statusBanner = a.msgs(nil).BannerCleared()
 	a.statusIsErr = false
+}
+
+func (a *app) removePlanItem(item organizer.PlanItem) {
+	if a.busy {
+		return
+	}
+	a.removeSourceByID(item.Source.ID, item.Source.DeleteStaged)
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerItemRemoved(item.Source.OrigName)
+}
+
+func (a *app) removeSourceByID(id string, removeStaged bool) {
+	kept := make([]organizer.SourceItem, 0, len(a.sourceItems))
+	for _, s := range a.sourceItems {
+		if s.ID == id {
+			if removeStaged && s.LocalPath != "" {
+				_ = os.Remove(s.LocalPath)
+			}
+			continue
+		}
+		kept = append(kept, s)
+	}
+	a.sourceItems = kept
+	a.clearPreviewMedia()
+	if a.win != nil {
+		a.rebuildPlanAsync()
+	} else {
+		a.rebuildPlanSync()
+	}
+}
+
+func (a *app) confirmDeleteArchivedItem(item organizer.PlanItem) {
+	if a.busy || item.DestFullPath == "" {
+		return
+	}
+	if a.win == nil {
+		a.deleteArchivedItem(item)
+		return
+	}
+	m := a.msgs(nil)
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             a.win,
+			Type:               mygo.MessageWarning,
+			Title:              m.ConfirmDeleteArchivedTitle(),
+			Message:            m.ConfirmDeleteArchivedMsg(item.DestName),
+			Detail:             m.ConfirmDeleteArchivedDetail(),
+			Buttons:            []string{m.ConfirmCancelBtn(), m.ConfirmDeleteBtn()},
+			DefaultButton:      0,
+			CancelButton:       0,
+			DestructiveButtons: []int{1},
+		})
+		if err != nil || res.Button != 1 {
+			return
+		}
+		a.updateUI(func() {
+			a.deleteArchivedItem(item)
+		})
+	}()
+}
+
+func (a *app) deleteArchivedItem(item organizer.PlanItem) {
+	if a.busy || item.DestFullPath == "" {
+		return
+	}
+	a.clearPreviewMedia()
+	if err := trashFileSafe(item.DestFullPath, a.win != nil); err != nil {
+		a.statusIsErr = true
+		a.statusBanner = a.msgs(nil).BannerDeleteFailed(err.Error())
+		return
+	}
+	a.removeSourceByID(item.Source.ID, item.Source.DeleteStaged)
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerFileTrashed(item.DestName)
+}
+
+func (a *app) confirmTrashLocalItem(item organizer.PlanItem) {
+	if a.busy || !canTrashLocalSource(item.Source) {
+		return
+	}
+	if a.win == nil {
+		a.trashLocalItem(item)
+		return
+	}
+	m := a.msgs(nil)
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             a.win,
+			Type:               mygo.MessageWarning,
+			Title:              m.ConfirmTrashLocalTitle(),
+			Message:            m.ConfirmTrashLocalMsg(item.Source.OrigName),
+			Detail:             m.ConfirmTrashLocalDetail(),
+			Buttons:            []string{m.ConfirmCancelBtn(), m.ConfirmDeleteBtn()},
+			DefaultButton:      0,
+			CancelButton:       0,
+			DestructiveButtons: []int{1},
+		})
+		if err != nil || res.Button != 1 {
+			return
+		}
+		a.updateUI(func() {
+			a.trashLocalItem(item)
+		})
+	}()
+}
+
+func (a *app) trashLocalItem(item organizer.PlanItem) {
+	if a.busy || !canTrashLocalSource(item.Source) {
+		return
+	}
+	a.clearPreviewMedia()
+	if err := trashFileSafe(item.Source.LocalPath, a.win != nil); err != nil {
+		a.statusIsErr = true
+		a.statusBanner = a.msgs(nil).BannerDeleteFailed(err.Error())
+		return
+	}
+	a.removeSourceByID(item.Source.ID, false)
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerFileTrashed(item.Source.OrigName)
+}
+
+func trashFileSafe(path string, useNativeTrash bool) error {
+	if useNativeTrash {
+		if err := mygo.Shell.TrashItem(path); err == nil {
+			return nil
+		}
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func (a *app) refreshUSBDevices() {
@@ -458,9 +601,13 @@ func (a *app) startOrganize() {
 	// Ensure plan matches latest config right before executing.
 	planSnapshot, _ := organizer.BuildPlan(a.sourceItems, a.cfg)
 	pending := 0
+	deletableDeviceCount := 0
 	for _, it := range planSnapshot {
 		if it.Status == organizer.StatusPending {
 			pending++
+			if it.Source.CanDeleteDeviceOriginal() {
+				deletableDeviceCount++
+			}
 		}
 	}
 	if pending == 0 {
@@ -471,6 +618,37 @@ func (a *app) startOrganize() {
 		return
 	}
 
+	if a.cfg.DeleteDeviceOriginals && deletableDeviceCount > 0 && a.win != nil {
+		go func() {
+			res, err := mygo.Dialog.Message(mygo.MessageOptions{
+				Parent:             a.win,
+				Type:               mygo.MessageWarning,
+				Title:              m.ConfirmDeleteDeviceTitle(),
+				Message:            m.ConfirmDeleteDeviceMsg(deletableDeviceCount),
+				Detail:             m.ConfirmDeleteDeviceDetail(),
+				Buttons:            []string{m.ConfirmCancelBtn(), m.ConfirmDeleteBtn()},
+				DefaultButton:      0,
+				CancelButton:       0,
+				DestructiveButtons: []int{1},
+			})
+			if err != nil || res.Button != 1 {
+				return
+			}
+			a.updateUI(func() {
+				a.executeOrganize(planSnapshot, pending, true)
+			})
+		}()
+		return
+	}
+
+	a.executeOrganize(planSnapshot, pending, a.cfg.DeleteDeviceOriginals && deletableDeviceCount > 0)
+}
+
+func (a *app) executeOrganize(planSnapshot []organizer.PlanItem, pending int, deleteDeviceOriginals bool) {
+	if a.busy {
+		return
+	}
+	m := a.msgs(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	a.busy = true
 	a.cancelJob = cancel
@@ -488,14 +666,59 @@ func (a *app) startOrganize() {
 				a.progress = ev
 			})
 		})
+
+		deviceDeleted := 0
+		if err == nil && deleteDeviceOriginals {
+			var toDelete []organizer.SourceItem
+			for _, it := range updatedPlan {
+				if it.Status == organizer.StatusDone && it.Source.CanDeleteDeviceOriginal() {
+					toDelete = append(toDelete, it.Source)
+				}
+			}
+			if len(toDelete) > 0 {
+				deviceDeleted, _ = devices.DeleteDeviceOriginals(ctx, toDelete, func(ev organizer.ProgressEvent) {
+					a.updateUI(func() {
+						a.progress = ev
+					})
+				})
+			}
+		}
+
+		// Summarize LAN-uploaded files that were organized for the mobile receipt.
+		lanDone, lanDup := 0, 0
+		var minDate, maxDate string
+		for _, it := range updatedPlan {
+			if !strings.HasPrefix(it.Source.ID, "lan:") {
+				continue
+			}
+			switch it.Status {
+			case organizer.StatusDone:
+				lanDone++
+				d := it.Source.CaptureTime.In(time.Local).Format("2006-01-02")
+				if minDate == "" || d < minDate {
+					minDate = d
+				}
+				if maxDate == "" || d > maxDate {
+					maxDate = d
+				}
+			case organizer.StatusDuplicate:
+				lanDup++
+			}
+		}
+
 		a.updateUI(func() {
 			a.busy = false
 			a.cancelJob = nil
 			a.planItems = updatedPlan
 			a.summary = postSum
 			a.applyFilters()
+			a.clearPreviewMedia()
 
-			// Sync local paths of moved items so subsequent re-plans don't reference moved-away paths.
+			if a.lanServer != nil && (lanDone > 0 || lanDup > 0) {
+				a.lanServer.RecordOrganized(lanDone, lanDup, minDate, maxDate)
+			}
+
+			// Sync local paths of moved/deleted items so subsequent re-plans don't reference moved-away paths.
 			byID := make(map[string]organizer.PlanItem, len(updatedPlan))
 			for _, p := range updatedPlan {
 				byID[p.Source.ID] = p
@@ -503,10 +726,12 @@ func (a *app) startOrganize() {
 			remaining := make([]organizer.SourceItem, 0, len(a.sourceItems))
 			for _, src := range a.sourceItems {
 				if p, ok := byID[src.ID]; ok && p.Status == organizer.StatusDone {
-					if src.DeleteStaged || cfgCopy.Action == organizer.ActionMove {
+					if src.DeleteStaged || cfgCopy.Action == organizer.ActionMove || (deleteDeviceOriginals && src.CanDeleteDeviceOriginal()) {
 						src.LocalPath = p.DestFullPath
 						src.DeleteStaged = false
 						src.ReadOnlySrc = false
+						src.DeviceRemotePath = ""
+						src.DeviceTransport = ""
 					}
 				}
 				remaining = append(remaining, src)
@@ -525,12 +750,23 @@ func (a *app) startOrganize() {
 				return
 			}
 			a.statusIsErr = postSum.Failed > 0
-			a.statusBanner = mDone.BannerOrganizeDone(
-				postSum.Completed,
-				postSum.YearMonths,
-				postSum.Duplicates,
-				postSum.Elapsed.Round(10*time.Millisecond).String(),
-			)
+			elapsedStr := postSum.Elapsed.Round(10 * time.Millisecond).String()
+			if deviceDeleted > 0 {
+				a.statusBanner = mDone.BannerOrganizeDoneDeleted(
+					postSum.Completed,
+					postSum.YearMonths,
+					postSum.Duplicates,
+					deviceDeleted,
+					elapsedStr,
+				)
+			} else {
+				a.statusBanner = mDone.BannerOrganizeDone(
+					postSum.Completed,
+					postSum.YearMonths,
+					postSum.Duplicates,
+					elapsedStr,
+				)
+			}
 		})
 	}()
 }

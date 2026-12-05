@@ -1,6 +1,13 @@
 package devices
 
-import "testing"
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"lumio/internal/organizer"
+)
 
 func TestParseUSBMuxDeviceListXML(t *testing.T) {
 	sample := `<?xml version="1.0" encoding="UTF-8"?>
@@ -33,5 +40,66 @@ func TestParseUSBMuxDeviceListXML(t *testing.T) {
 	}
 	if devs[0].SerialNumber != "00008130-001A2B3C4D5E6F70" || devs[0].DeviceID != "4" {
 		t.Fatalf("unexpected parsed usbmux device: %+v", devs[0])
+	}
+}
+
+func TestDeleteDeviceOriginalsGuard(t *testing.T) {
+	tmp := t.TempDir()
+	sdFile := filepath.Join(tmp, "IMG_SD.JPG")
+	iosFile := filepath.Join(tmp, "IMG_IOS.HEIC")
+	if err := os.WriteFile(sdFile, []byte("sd-data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(iosFile, []byte("ios-data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sdItem := organizer.SourceItem{
+		ID:              sdFile,
+		LocalPath:       sdFile,
+		DevicePlatform:  string(PlatformMounted),
+		DeviceTransport: string(TransportMounted),
+	}
+	iosItem := organizer.SourceItem{
+		ID:               "afc:123:/DCIM/100APPLE/IMG_0001.HEIC",
+		LocalPath:        iosFile,
+		DevicePlatform:   string(PlatformIOS),
+		DeviceTransport:  string(TransportAFC),
+		DeviceSerial:     "123",
+		DeviceRemotePath: "/DCIM/100APPLE/IMG_0001.HEIC",
+	}
+	iosMountedLike := organizer.SourceItem{
+		ID:              "ios-mounted",
+		LocalPath:       iosFile,
+		DevicePlatform:  string(PlatformIOS),
+		DeviceTransport: string(TransportMounted),
+	}
+	adbItem := organizer.SourceItem{
+		ID:               "adb:dev1:/sdcard/DCIM/Camera/IMG_1.jpg",
+		DevicePlatform:   string(PlatformAndroid),
+		DeviceTransport:  string(TransportADB),
+		DeviceSerial:     "dev1",
+		DeviceRemotePath: "/sdcard/DCIM/Camera/IMG_1.jpg",
+	}
+
+	if !sdItem.CanDeleteDeviceOriginal() {
+		t.Fatal("mounted storage item should be deletable")
+	}
+	if !adbItem.CanDeleteDeviceOriginal() {
+		t.Fatal("Android ADB item should be deletable")
+	}
+	if iosItem.CanDeleteDeviceOriginal() || iosMountedLike.CanDeleteDeviceOriginal() {
+		t.Fatal("iPhone/iOS item must NEVER be deletable")
+	}
+
+	deleted, failed := DeleteDeviceOriginals(context.Background(), []organizer.SourceItem{sdItem, iosItem, iosMountedLike}, nil)
+	if deleted != 1 || failed != 0 {
+		t.Fatalf("expected deleted=1 failed=0, got deleted=%d failed=%d", deleted, failed)
+	}
+	if _, err := os.Stat(sdFile); !os.IsNotExist(err) {
+		t.Fatalf("expected SD file to be deleted, stat err=%v", err)
+	}
+	if _, err := os.Stat(iosFile); err != nil {
+		t.Fatalf("iOS file must remain intact, stat err=%v", err)
 	}
 }

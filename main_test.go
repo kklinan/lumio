@@ -1,6 +1,9 @@
 package main
 
 import (
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -135,5 +138,200 @@ func TestLumioMultiLanguageUI(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Lumio Photo Organizer") || !tt.HasText("System") {
 		t.Fatalf("expected English UI after resetting to system locale, texts: %v", tt.Texts())
+	}
+}
+
+func TestDesktopPreviewAndDeleteActions(t *testing.T) {
+	prevSettings := settingsPathOverride
+	settingsPathOverride = filepath.Join(t.TempDir(), "lumio-settings.json")
+	t.Cleanup(func() { settingsPathOverride = prevSettings })
+
+	tmpSrc := t.TempDir()
+	tmpDst := t.TempDir()
+
+	// Create a valid PNG image so preview decoding produces a real bitmap.
+	pngPath := filepath.Join(tmpSrc, "IMG_20261126_094101.png")
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			img.Set(x, y, color.RGBA{R: 60, G: 130, B: 240, A: 255})
+		}
+	}
+	f, err := os.Create(pngPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	iosPath := filepath.Join(tmpSrc, "IMG_IOS.png")
+	if err := os.WriteFile(iosPath, []byte("ios-photo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newApp()
+	a.language = "zh-Hans"
+	a.cfg.TargetDir = tmpDst
+	a.sourceItems = []organizer.SourceItem{
+		{
+			ID:            pngPath,
+			OrigName:      "IMG_20261126_094101.png",
+			OrigExt:       ".png",
+			SourceGroup:   tmpSrc,
+			LocalPath:     pngPath,
+			DisplaySource: pngPath,
+			Size:          256,
+			Kind:          metadata.MediaPhoto,
+			CaptureTime:   time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local),
+			TimeSource:    "PNG EXIF",
+		},
+		{
+			ID:             "afc:123:/DCIM/IMG_IOS.png",
+			OrigName:       "IMG_IOS.png",
+			OrigExt:        ".png",
+			SourceGroup:    "afc:123:/DCIM",
+			LocalPath:      iosPath,
+			DisplaySource:  "[iPhone] /DCIM/IMG_IOS.png",
+			Size:           9,
+			Kind:           metadata.MediaPhoto,
+			CaptureTime:    time.Date(2026, 11, 26, 9, 42, 0, 0, time.Local),
+			TimeSource:     "EXIF",
+			DevicePlatform: "iOS",
+			DeviceTransport: "AFC",
+		},
+	}
+	a.rebuildPlanSync()
+	a.selectedRow = 0
+
+	tt := ui.NewTester(a.view, 1240, 760)
+	if !tt.HasText("媒体预览") {
+		t.Fatalf("expected preview pane header, texts: %v", tt.Texts())
+	}
+
+	// Wait briefly for async bitmap decode to complete.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && a.previewBitmap == nil {
+		time.Sleep(15 * time.Millisecond)
+		tt.Frame()
+	}
+	if a.previewBitmap == nil {
+		t.Fatalf("expected previewBitmap to load for valid PNG (err=%q)", a.previewErr)
+	}
+
+	// Verify iOS item cannot be trashed on disk.
+	a.trashLocalItem(a.filteredPlan[1])
+	if _, err := os.Stat(iosPath); err != nil {
+		t.Fatalf("iOS item local file should not be trashed by trashLocalItem: %v", err)
+	}
+
+	// Verify removing an item from the list keeps the file on disk.
+	a.removePlanItem(a.filteredPlan[1])
+	if len(a.sourceItems) != 1 {
+		t.Fatalf("expected 1 remaining source item after remove, got %d", len(a.sourceItems))
+	}
+	if _, err := os.Stat(iosPath); err != nil {
+		t.Fatalf("removePlanItem must not delete file on disk: %v", err)
+	}
+
+	// Verify trashing a local item deletes it and empties the list.
+	a.trashLocalItem(a.filteredPlan[0])
+	if len(a.sourceItems) != 0 {
+		t.Fatalf("expected 0 remaining source items after trashLocalItem, got %d", len(a.sourceItems))
+	}
+	if _, err := os.Stat(pngPath); !os.IsNotExist(err) {
+		t.Fatalf("expected local PNG to be deleted by trashLocalItem, err=%v", err)
+	}
+}
+
+func TestSidebarCollapseAndAdaptivePopupPreview(t *testing.T) {
+	prevSettings := settingsPathOverride
+	settingsPathOverride = filepath.Join(t.TempDir(), "lumio-settings.json")
+	t.Cleanup(func() { settingsPathOverride = prevSettings })
+
+	tmpSrc := t.TempDir()
+	tmpDst := t.TempDir()
+	f1 := filepath.Join(tmpSrc, "IMG_20261126_094101.jpg")
+	f2 := filepath.Join(tmpSrc, "IMG_20261126_094202.jpg")
+	_ = os.WriteFile(f1, []byte("a"), 0o644)
+	_ = os.WriteFile(f2, []byte("b"), 0o644)
+
+	a := newApp()
+	a.language = "zh-Hans"
+	a.cfg.TargetDir = tmpDst
+	a.sourceItems = []organizer.SourceItem{
+		{
+			ID: f1, OrigName: "IMG_20261126_094101.jpg", OrigExt: ".jpg",
+			SourceGroup: tmpSrc, LocalPath: f1, Size: 1, Kind: metadata.MediaPhoto,
+			CaptureTime: time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local), TimeSource: "EXIF",
+		},
+		{
+			ID: f2, OrigName: "IMG_20261126_094202.jpg", OrigExt: ".jpg",
+			SourceGroup: tmpSrc, LocalPath: f2, Size: 1, Kind: metadata.MediaPhoto,
+			CaptureTime: time.Date(2026, 11, 26, 9, 42, 2, 0, time.Local), TimeSource: "EXIF",
+		},
+	}
+	a.rebuildPlanSync()
+	a.selectedRow = 0
+
+	// 1. On 1240x760 with sidebar expanded, inline preview cannot fit -> popup mode.
+	tt13 := ui.NewTester(a.view, 1240, 760)
+	if !a.previewPopupMode {
+		t.Fatalf("expected popup preview mode on 1240x760 with expanded sidebar")
+	}
+
+	// Verify sidebar toggle is the narrow vertical seam handle (not a top-bar text button)
+	// and clicking it collapses the left settings sidebar -> inline preview fits!
+	handleRect, ok := tt13.Find("收起设置")
+	if !ok {
+		t.Fatalf("expected seam triangle handle with label 收起设置")
+	}
+	if handleRect.X < 380 || handleRect.W > 20 {
+		t.Fatalf("expected narrow seam handle between sidebar and workspace, got rect %+v", handleRect)
+	}
+	// Dismiss modal first so pointer click reaches the seam handle, then click seam handle to collapse.
+	a.showPreview = false
+	tt13.Frame()
+	if err := tt13.Click("收起设置"); err != nil {
+		t.Fatalf("failed clicking seam triangle handle: %v", err)
+	}
+	a.showPreview = true
+	tt13.Frame()
+	if !a.sidebarCollapsed {
+		t.Fatalf("expected sidebarCollapsed=true after clicking seam handle")
+	}
+	if a.previewPopupMode {
+		t.Fatalf("expected inline preview after collapsing sidebar on 1240x760")
+	}
+	if tt13.HasText("1. 选择相册来源") {
+		t.Fatalf("expected left settings sidebar to be hidden when collapsed")
+	}
+	expandRect, ok := tt13.Find("展开设置")
+	if !ok || expandRect.X > 10 || expandRect.W > 20 {
+		t.Fatalf("expected collapsed seam handle at left edge with label 展开设置, got ok=%v rect=%+v", ok, expandRect)
+	}
+	if !tt13.HasText("媒体预览") {
+		t.Fatalf("expected inline preview pane, texts: %v", tt13.Texts())
+	}
+
+	// 2. On smaller window (960x640) EVEN WITH sidebar collapsed, inline preview cannot fit -> popup preview!
+	ttSmall := ui.NewTester(a.view, 960, 640)
+	if !a.previewPopupMode || !a.previewModalOpen {
+		t.Fatalf("expected popup preview on 960x640 even with collapsed sidebar")
+	}
+	if !ttSmall.HasText("IMG_20261126_094101.jpg") || !ttSmall.HasText("1 / 2") {
+		t.Fatalf("expected first file in popup preview, texts: %v", ttSmall.Texts())
+	}
+
+	// 3. Switching to a new file reuses the exact same preview box and updates content to file 2.
+	a.stepPreviewSelection(1)
+	ttSmall.Frame()
+	if !a.previewPopupMode || !a.previewModalOpen {
+		t.Fatalf("expected same popup preview to stay open when switching files")
+	}
+	if !ttSmall.HasText("IMG_20261126_094202.jpg") || !ttSmall.HasText("2 / 2") {
+		t.Fatalf("expected second file in reused popup preview, texts: %v", ttSmall.Texts())
 	}
 }

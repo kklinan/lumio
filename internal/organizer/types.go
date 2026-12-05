@@ -1,6 +1,7 @@
 package organizer
 
 import (
+	"strings"
 	"time"
 
 	"lumio/internal/metadata"
@@ -26,11 +27,12 @@ const (
 
 // Config holds user-selected organization parameters.
 type Config struct {
-	TargetDir      string
-	Format         NameFormat
-	Action         ActionMode
-	SkipDuplicates bool
-	PairLivePhotos bool
+	TargetDir             string
+	Format                NameFormat
+	Action                ActionMode
+	SkipDuplicates        bool
+	PairLivePhotos        bool
+	DeleteDeviceOriginals bool // delete originals on Android ADB / Mounted storage after verified archive (never iOS)
 }
 
 // SourceItem represents a discovered photo or video ready for planning.
@@ -45,8 +47,29 @@ type SourceItem struct {
 	Kind          metadata.MediaKind
 	CaptureTime   time.Time
 	TimeSource    string
-	ReadOnlySrc   bool // true for USB / staged items where "move" means move staged temp or copy from device
-	DeleteStaged  bool // true if LocalPath is an internal staging file that should be removed after organize
+	ReadOnlySrc      bool   // true for USB / staged items where "move" means move staged temp or copy from device
+	DeleteStaged     bool   // true if LocalPath is an internal staging file that should be removed after organize
+	DevicePlatform   string // "iOS", "Android", "Storage", or "" for local/LAN
+	DeviceTransport  string // "ADB", "Mounted", "AFC", "WPD", or ""
+	DeviceSerial     string // ADB serial or mount root
+	DeviceToolPath   string // helper tool path (e.g. adb)
+	DeviceRemotePath string // remote path on Android device
+}
+
+// CanDeleteDeviceOriginal reports whether this item supports deleting the original file
+// on the source device after verified archiving. Strictly false for iPhone/iOS.
+func (s SourceItem) CanDeleteDeviceOriginal() bool {
+	if strings.EqualFold(s.DevicePlatform, "iOS") {
+		return false
+	}
+	switch s.DeviceTransport {
+	case "ADB":
+		return s.DeviceSerial != "" && s.DeviceRemotePath != ""
+	case "Mounted":
+		return s.LocalPath != ""
+	default:
+		return false
+	}
 }
 
 // ItemStatus represents the planned or executed outcome for an item.
