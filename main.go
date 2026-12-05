@@ -67,6 +67,9 @@ type app struct {
 	previewScroll         ui.ScrollState
 	previewWinScroll      ui.ScrollState
 	previewModalScroll    ui.ScrollState
+	previewInlineSplitPct float32
+	previewWinSplitPct    float32
+	previewModalSplitPct  float32
 	tableState            ui.ListState
 	selectedRow           int
 	sidebarCollapsed      bool
@@ -107,9 +110,12 @@ func newApp() *app {
 		themeMode:       st.ThemeMode,
 		language:        st.Language,
 		formatIdx:       fmtIdx,
-		actionIdx:       actIdx,
-		selectedRow:     -1,
-		showPreview:     true,
+		actionIdx:             actIdx,
+		selectedRow:           -1,
+		showPreview:           true,
+		previewInlineSplitPct: 48,
+		previewWinSplitPct:    64,
+		previewModalSplitPct:  56,
 	}
 	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 	return a

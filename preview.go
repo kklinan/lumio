@@ -311,7 +311,7 @@ func (a *app) previewWindowView(c *ui.Context) {
 	c.OnShortcut(0, ui.KeyRight, func() { a.stepPreviewSelection(1) })
 
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
-		a.renderPreviewBody(c, t, m, &a.previewWinScroll, 320, func() {
+		a.renderPreviewBody(c, t, m, &a.previewWinScroll, &a.previewWinSplitPct, 64, func() {
 			if a.previewWin != nil {
 				a.previewWin.Close()
 			}
@@ -322,8 +322,8 @@ func (a *app) previewWindowView(c *ui.Context) {
 // renderPreviewModal renders the reusable in-window popup preview when running headless (ui.NewTester).
 func (a *app) renderPreviewModal(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Modal(c.Key("preview_modal"), &a.previewModalOpen, func() {
-		ui.Column(c).Width(520).MaxHeight(580).Children(func() {
-			a.renderPreviewBody(c, t, m, &a.previewModalScroll, 260, func() {
+		ui.Column(c).Width(520).Height(560).Children(func() {
+			a.renderPreviewBody(c, t, m, &a.previewModalScroll, &a.previewModalSplitPct, 56, func() {
 				a.showPreview = false
 				a.previewPopupMode = false
 				a.previewModalOpen = false
@@ -336,7 +336,7 @@ func (a *app) renderPreviewModal(c *ui.Context, t *ui.Theme, m locales.Messages)
 func (a *app) renderPreviewPane(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Column(c.Key("preview_pane")).Width(320).Shrink(0).Radius(10).Clip().
 		Border(1, t.Border).Background(t.Surface.Alpha(0.45)).Children(func() {
-		a.renderPreviewBody(c, t, m, &a.previewScroll, 220, func() {
+		a.renderPreviewBody(c, t, m, &a.previewScroll, &a.previewInlineSplitPct, 48, func() {
 			a.showPreview = false
 			a.clearPreviewMedia()
 		})
@@ -348,7 +348,8 @@ func (a *app) renderPreviewBody(
 	t *ui.Theme,
 	m locales.Messages,
 	scrollState *ui.ScrollState,
-	mediaHeight float32,
+	splitPct *float32,
+	defaultSplitPct float32,
 	onClose func(),
 ) {
 	// Header with navigation & close button
@@ -378,102 +379,112 @@ func (a *app) renderPreviewBody(
 	it := a.filteredPlan[a.selectedRow]
 	targetPath := a.previewTargetPath(it)
 
-	ui.Scroll(c.Key("preview_scroll")).TrackScroll(scrollState).Grow(1).Padding(12).Gap(10).Children(func() {
-		// Media canvas
-		ui.Column(c).Height(mediaHeight).Radius(8).Clip().Center().
-			Background(t.Background).Border(1, t.Border).Children(func() {
-			switch {
-			case a.previewLoading:
-				ui.Row(c).Gap(8).Center().Children(func() {
-					ui.Spinner(c)
-					ui.Text(c, m.PreviewLoading()).FontSize(12).TextColor(t.TextMuted)
+	if *splitPct <= 0 {
+		*splitPct = defaultSplitPct
+	}
+
+	// Vertically resizable split: drag the divider between the media area (top)
+	// and file metadata/actions (bottom), or double-click to reset.
+	ui.SplitVerticalPercent(c.Key("preview_media_split"), splitPct, func() {
+		ui.Column(c).Fill().Padding(12, 12, 8, 12).Gap(8).Children(func() {
+			// Media canvas scales to fill the resized top pane.
+			ui.Column(c).Grow(1).MinHeight(80).Radius(8).Clip().Center().
+				Background(t.Background).Border(1, t.Border).Children(func() {
+				switch {
+				case a.previewLoading:
+					ui.Row(c).Gap(8).Center().Children(func() {
+						ui.Spinner(c)
+						ui.Text(c, m.PreviewLoading()).FontSize(12).TextColor(t.TextMuted)
+					})
+				case a.previewBitmap != nil:
+					ui.Image(c, a.previewBitmap).Fill().Fit(ui.Contain).Radius(6)
+				case a.previewVideo != nil:
+					ui.Video(c, a.previewVideo).Fill().Fit(ui.Contain).Radius(6)
+				default:
+					ui.Column(c).Center().Padding(14).Gap(8).Children(func() {
+						ui.Icon(c, iconCamera).FontSize(24).TextColor(t.TextMuted)
+						ui.Text(c, m.PreviewUnsupported(it.Source.OrigExt)).FontSize(11.5).TextColor(t.TextMuted)
+						if targetPath != "" {
+							ui.Button(c.Key("preview_open_fallback"), m.PreviewOpenExternal()).OnClick(func() {
+								if a.win != nil {
+									_ = mygo.Shell.OpenPath(targetPath)
+								}
+							})
+						}
+					})
+				}
+			})
+
+			// Video controls docked cleanly beneath the video inside the top pane.
+			if p := a.previewVideo; p != nil {
+				ui.Row(c).Gap(8).Shrink(0).Children(func() {
+					playLabel := m.PreviewPlay()
+					if p.Playing() {
+						playLabel = m.PreviewPause()
+					}
+					ui.Button(c.Key("preview_play_btn"), playLabel).Grow(1).OnClick(func() {
+						if p.Playing() {
+							p.Pause()
+						} else {
+							p.Play()
+						}
+					})
+					muteLabel := m.PreviewMute()
+					if p.Muted() {
+						muteLabel = m.PreviewUnmute()
+					}
+					ui.Button(c.Key("preview_mute_btn"), muteLabel).Grow(1).OnClick(func() {
+						p.SetMuted(!p.Muted())
+					})
 				})
-			case a.previewBitmap != nil:
-				ui.Image(c, a.previewBitmap).Fill().Fit(ui.Contain).Radius(6)
-			case a.previewVideo != nil:
-				ui.Video(c, a.previewVideo).Fill().Fit(ui.Contain).Radius(6)
-			default:
-				ui.Column(c).Center().Padding(14).Gap(8).Children(func() {
-					ui.Icon(c, iconCamera).FontSize(24).TextColor(t.TextMuted)
-					ui.Text(c, m.PreviewUnsupported(it.Source.OrigExt)).FontSize(11.5).TextColor(t.TextMuted)
-					if targetPath != "" {
-						ui.Button(c.Key("preview_open_fallback"), m.PreviewOpenExternal()).OnClick(func() {
-							if a.win != nil {
-								_ = mygo.Shell.OpenPath(targetPath)
-							}
+			}
+		})
+	}, func() {
+		ui.Scroll(c.Key("preview_scroll")).TrackScroll(scrollState).Fill().Padding(8, 12, 12, 12).Gap(8).Children(func() {
+			// File details
+			ui.Column(c).Gap(6).Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
+				previewMetaRow(c, t, m.PreviewMetaOrig(), it.Source.OrigName)
+				previewMetaRow(c, t, m.PreviewMetaDest(), it.DestRelPath)
+				previewMetaRow(c, t, m.PreviewMetaTime(),
+					fmt.Sprintf("%s (%s)", it.Source.CaptureTime.Format("2006-01-02 15:04:05"), localizeTimeSource(m, it.Source.TimeSource)),
+				)
+				previewMetaRow(c, t, m.PreviewMetaSize(), fmt.Sprintf("%s · %s", formatBytes(it.Source.Size), localizeStatus(m, it.Status)))
+				if it.Source.DisplaySource != "" {
+					previewMetaRow(c, t, m.PreviewMetaSource(), it.Source.DisplaySource)
+				}
+			})
+
+			if strings.EqualFold(it.Source.DevicePlatform, "iOS") {
+				ui.Text(c, m.DevNoDeleteIOS()).FontSize(11).TextColor(t.TextMuted)
+			}
+
+			// Quick actions
+			ui.Column(c).Gap(6).Children(func() {
+				if targetPath != "" {
+					ui.Button(c.Key("preview_open_btn"), m.PreviewOpenExternal()).OnClick(func() {
+						if a.win != nil {
+							_ = mygo.Shell.OpenPath(targetPath)
+						}
+					})
+				}
+
+				ui.Row(c).Gap(8).Children(func() {
+					ui.Button(c.Key("preview_remove_btn"), m.PreviewActionRemove()).Grow(1).Disabled(a.busy).OnClick(func() {
+						a.removePlanItem(it)
+					})
+					if it.Status == organizer.StatusDone && it.DestFullPath != "" {
+						ui.Button(c.Key("preview_del_dest_btn"), m.PreviewActionDeleteDest()).Grow(1).Disabled(a.busy).OnClick(func() {
+							a.confirmDeleteArchivedItem(it)
+						})
+					} else if canTrashLocalSource(it.Source) {
+						ui.Button(c.Key("preview_trash_src_btn"), m.PreviewActionTrashSrc()).Grow(1).Disabled(a.busy).OnClick(func() {
+							a.confirmTrashLocalItem(it)
 						})
 					}
 				})
-			}
-		})
-
-		// Video controls when playing a video
-		if p := a.previewVideo; p != nil {
-			ui.Row(c).Gap(8).Children(func() {
-				playLabel := m.PreviewPlay()
-				if p.Playing() {
-					playLabel = m.PreviewPause()
-				}
-				ui.Button(c.Key("preview_play_btn"), playLabel).Grow(1).OnClick(func() {
-					if p.Playing() {
-						p.Pause()
-					} else {
-						p.Play()
-					}
-				})
-				muteLabel := m.PreviewMute()
-				if p.Muted() {
-					muteLabel = m.PreviewUnmute()
-				}
-				ui.Button(c.Key("preview_mute_btn"), muteLabel).Grow(1).OnClick(func() {
-					p.SetMuted(!p.Muted())
-				})
-			})
-		}
-
-		// File details
-		ui.Column(c).Gap(6).Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
-			previewMetaRow(c, t, m.PreviewMetaOrig(), it.Source.OrigName)
-			previewMetaRow(c, t, m.PreviewMetaDest(), it.DestRelPath)
-			previewMetaRow(c, t, m.PreviewMetaTime(),
-				fmt.Sprintf("%s (%s)", it.Source.CaptureTime.Format("2006-01-02 15:04:05"), localizeTimeSource(m, it.Source.TimeSource)),
-			)
-			previewMetaRow(c, t, m.PreviewMetaSize(), fmt.Sprintf("%s · %s", formatBytes(it.Source.Size), localizeStatus(m, it.Status)))
-			if it.Source.DisplaySource != "" {
-				previewMetaRow(c, t, m.PreviewMetaSource(), it.Source.DisplaySource)
-			}
-		})
-
-		if strings.EqualFold(it.Source.DevicePlatform, "iOS") {
-			ui.Text(c, m.DevNoDeleteIOS()).FontSize(11).TextColor(t.TextMuted)
-		}
-
-		// Quick actions
-		ui.Column(c).Gap(6).Children(func() {
-			if targetPath != "" {
-				ui.Button(c.Key("preview_open_btn"), m.PreviewOpenExternal()).OnClick(func() {
-					if a.win != nil {
-						_ = mygo.Shell.OpenPath(targetPath)
-					}
-				})
-			}
-
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Button(c.Key("preview_remove_btn"), m.PreviewActionRemove()).Grow(1).Disabled(a.busy).OnClick(func() {
-					a.removePlanItem(it)
-				})
-				if it.Status == organizer.StatusDone && it.DestFullPath != "" {
-					ui.Button(c.Key("preview_del_dest_btn"), m.PreviewActionDeleteDest()).Grow(1).Disabled(a.busy).OnClick(func() {
-						a.confirmDeleteArchivedItem(it)
-					})
-				} else if canTrashLocalSource(it.Source) {
-					ui.Button(c.Key("preview_trash_src_btn"), m.PreviewActionTrashSrc()).Grow(1).Disabled(a.busy).OnClick(func() {
-						a.confirmTrashLocalItem(it)
-					})
-				}
 			})
 		})
-	})
+	}).SplitReset(defaultSplitPct).Grow(1)
 }
 
 func previewMetaRow(c *ui.Context, t *ui.Theme, label, val string) {

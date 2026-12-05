@@ -334,4 +334,14 @@ func TestSidebarCollapseAndAdaptivePopupPreview(t *testing.T) {
 	if !ttSmall.HasText("IMG_20261126_094202.jpg") || !ttSmall.HasText("2 / 2") {
 		t.Fatalf("expected second file in reused popup preview, texts: %v", ttSmall.Texts())
 	}
+
+	// 4. Verify the draggable vertical splitter between media preview and metadata is present and resizable.
+	if _, ok := ttSmall.AccessByRole(ui.RoleSplitter, ""); !ok {
+		t.Fatalf("expected vertical splitter between media preview and metadata in popup preview")
+	}
+	a.previewModalSplitPct = 75
+	ttSmall.Frame()
+	if a.previewModalSplitPct != 75 {
+		t.Fatalf("expected previewModalSplitPct=75, got %v", a.previewModalSplitPct)
+	}
 }
