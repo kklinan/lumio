@@ -283,6 +283,7 @@
   "diagWPDReady": "Windows MTP/iPhone Portable Devices: Built-in",
   "diagAFCReady": "iOS AFC (afcclient): Ready",
   "diagAFCMissing": "iOS USB Direct: Run `brew install libimobiledevice`, or use QR Transfer",
+  "diagAFCMissingLinux": "iOS USB Direct: Install libimobiledevice / gvfs-afc, or use QR Transfer",
 
   "devHintAFCReady": "Connected (USB AFC original read ready)",
   "devHintUSBMuxMac": "USB detected; install libimobiledevice for direct read, or switch to QR Transfer",

@@ -483,7 +483,8 @@ func DiscoverLANIPv4s() []string {
 			} else if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
 				score = 70
 			}
-			if strings.HasPrefix(lowerName, "en") || strings.Contains(lowerName, "wi-fi") || strings.Contains(lowerName, "wlan") {
+			if strings.HasPrefix(lowerName, "en") || strings.HasPrefix(lowerName, "eth") ||
+				strings.HasPrefix(lowerName, "wl") || strings.Contains(lowerName, "wi-fi") || strings.Contains(lowerName, "wlan") {
 				score += 20
 			}
 			found = append(found, scoredIP{ip: str, score: score})

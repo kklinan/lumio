@@ -1473,6 +1473,16 @@ func (msgs Messages) DiagAFCMissing() string {
 	return Catalog.Format(msgs.locale, "diagAFCMissing", nil)
 }
 
+// DiagAFCMissingLinux says "iOS USB Direct: Install libimobiledevice / gvfs-afc, or use QR Transfer"
+// in the language the app shows.
+func DiagAFCMissingLinux() string { return In(i18n.Locale()).DiagAFCMissingLinux() }
+
+// DiagAFCMissingLinux says "iOS USB Direct: Install libimobiledevice / gvfs-afc, or use QR Transfer"
+// in the language of msgs.
+func (msgs Messages) DiagAFCMissingLinux() string {
+	return Catalog.Format(msgs.locale, "diagAFCMissingLinux", nil)
+}
+
 // DevHintAFCReady says "Connected (USB AFC original read ready)"
 // in the language the app shows.
 func DevHintAFCReady() string { return In(i18n.Locale()).DevHintAFCReady() }

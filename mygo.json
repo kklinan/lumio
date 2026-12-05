@@ -13,6 +13,12 @@
   "windows": {
     "displayName": "Lumio Photo Organizer"
   },
+  "linux": {
+    "comment": "Cross-platform Apple & Android photo and video organizer",
+    "categories": ["Graphics", "Photography", "Utility"],
+    "webview": false,
+    "command": "lumio"
+  },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }
 }

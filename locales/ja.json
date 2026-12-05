@@ -157,6 +157,7 @@
   "diagWPDReady": "Windows MTP/iPhone ポータブルデバイス: 内蔵対応",
   "diagAFCReady": "iOS AFC (afcclient): 準備完了",
   "diagAFCMissing": "iOS USB 直読: `brew install libimobiledevice` で有効化、または QR 転送を使用",
+  "diagAFCMissingLinux": "iOS USB 直読: libimobiledevice / gvfs-afc を導入するか QR 転送を使用",
 
   "devHintAFCReady": "接続済み（USB AFC 原寸直読可能）",
   "devHintUSBMuxMac": "USB 接続を検出；libimobiledevice を導入するか「QR 転送」で原寸インポート",

@@ -103,3 +103,37 @@ func TestDeleteDeviceOriginalsGuard(t *testing.T) {
 		t.Fatalf("iOS file must remain intact, stat err=%v", err)
 	}
 }
+
+func TestScanLinuxMountRoots(t *testing.T) {
+	tmp := t.TempDir()
+	mediaRoot := filepath.Join(tmp, "media")
+	gvfsRoot := filepath.Join(tmp, "gvfs")
+
+	sdDCIM := filepath.Join(mediaRoot, "CAMERA_SD", "DCIM")
+	mtpDCIM := filepath.Join(gvfsRoot, "mtp:host=Google_Pixel_9", "Internal shared storage", "DCIM")
+	afcDCIM := filepath.Join(gvfsRoot, "afc:host=00008130", "DCIM")
+	for _, d := range []string{sdDCIM, mtpDCIM, afcDCIM} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	devs := scanLinuxMountRoots([]string{mediaRoot, gvfsRoot})
+	if len(devs) != 3 {
+		t.Fatalf("expected 3 Linux mounted DCIM devices, got %d: %+v", len(devs), devs)
+	}
+
+	byMount := map[string]Device{}
+	for _, d := range devs {
+		byMount[d.MountRoot] = d
+	}
+	if byMount[sdDCIM].Platform != PlatformMounted {
+		t.Errorf("expected SD card PlatformMounted, got %+v", byMount[sdDCIM])
+	}
+	if byMount[mtpDCIM].Platform != PlatformAndroid {
+		t.Errorf("expected GVFS MTP PlatformAndroid, got %+v", byMount[mtpDCIM])
+	}
+	if byMount[afcDCIM].Platform != PlatformIOS {
+		t.Errorf("expected GVFS AFC PlatformIOS (read-only guard), got %+v", byMount[afcDCIM])
+	}
+}

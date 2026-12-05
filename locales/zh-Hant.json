@@ -157,6 +157,7 @@
   "diagWPDReady": "Windows MTP/iPhone 可攜式裝置直讀: 已內建",
   "diagAFCReady": "iOS AFC (afcclient): 已就緒",
   "diagAFCMissing": "iOS USB 直讀: 可執行 brew install libimobiledevice 啟用，或直接掃碼無線傳原圖",
+  "diagAFCMissingLinux": "iOS USB 直讀: 可安裝 libimobiledevice / gvfs-afc，或直接掃碼無線傳原圖",
 
   "devHintAFCReady": "已連接 (USB AFC 原圖直讀就緒)",
   "devHintUSBMuxMac": "已偵測到 USB 連接；安裝 libimobiledevice 可直讀，或切換至「掃碼無線傳圖」免驅動匯入原圖",

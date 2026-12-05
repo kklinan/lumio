@@ -28,6 +28,7 @@ func findAFCClientPath() string {
 	candidates := []string{
 		"/opt/homebrew/bin/afcclient",
 		"/usr/local/bin/afcclient",
+		"/usr/bin/afcclient",
 	}
 	if runtime.GOOS == "windows" {
 		home, _ := os.UserHomeDir()
@@ -51,7 +52,7 @@ func findIDeviceName(ctx context.Context, udid string) string {
 	}
 	p, err := exec.LookPath(binName)
 	if err != nil {
-		for _, cand := range []string{"/opt/homebrew/bin/ideviceinfo", "/usr/local/bin/ideviceinfo"} {
+		for _, cand := range []string{"/opt/homebrew/bin/ideviceinfo", "/usr/local/bin/ideviceinfo", "/usr/bin/ideviceinfo"} {
 			if _, statErr := os.Stat(cand); statErr == nil {
 				p = cand
 				break

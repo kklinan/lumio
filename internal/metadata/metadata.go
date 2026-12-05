@@ -141,7 +141,7 @@ func ExtractFromFile(path string, origName string, fallbackTime time.Time) (Resu
 
 	// 4. OS file creation time (BirthTime on macOS/Windows) vs ModTime (take the earlier valid timestamp, as copying often resets BirthTime while preserving ModTime or vice versa).
 	modT := info.ModTime().In(time.Local)
-	if birthT, ok := fileBirthTime(info); ok {
+	if birthT, ok := fileBirthTime(path, info); ok {
 		if !isValidYear(modT.Year()) || birthT.Before(modT) {
 			return Result{CaptureTime: birthT, Source: "文件创建时间", Kind: kind}, nil
 		}

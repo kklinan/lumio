@@ -39,8 +39,10 @@ func findADBPath() string {
 		candidates = []string{
 			"/opt/homebrew/bin/adb",
 			"/usr/local/bin/adb",
+			"/usr/bin/adb",
 			filepath.Join(home, "Library", "Android", "sdk", "platform-tools", "adb"),
 			filepath.Join(home, "Android", "Sdk", "platform-tools", "adb"),
+			filepath.Join(home, "Android", "sdk", "platform-tools", "adb"),
 		}
 	}
 	for _, c := range candidates {

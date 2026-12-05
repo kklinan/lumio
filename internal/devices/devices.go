@@ -178,8 +178,96 @@ func detectMountedDCIMVolumes() []Device {
 				})
 			}
 		}
+	} else if runtime.GOOS == "linux" {
+		out = append(out, detectLinuxMountedDCIMVolumes()...)
 	}
 	return out
+}
+
+func detectLinuxMountedDCIMVolumes() []Device {
+	var roots []string
+	if user := strings.TrimSpace(os.Getenv("USER")); user != "" {
+		roots = append(roots, filepath.Join("/media", user), filepath.Join("/run/media", user))
+	}
+	roots = append(roots, "/media", "/mnt")
+	if uid := os.Getuid(); uid >= 0 {
+		roots = append(roots, filepath.Join("/run/user", strconv.Itoa(uid), "gvfs"))
+	}
+	return scanLinuxMountRoots(roots)
+}
+
+func scanLinuxMountRoots(roots []string) []Device {
+	var out []Device
+	seen := map[string]bool{}
+
+	for _, root := range roots {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		isGVFS := filepath.Base(root) == "gvfs"
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".") || !e.IsDir() {
+				continue
+			}
+			volPath := filepath.Join(root, e.Name())
+			dcim := findDCIMDir(volPath, 2)
+			if dcim == "" || seen[dcim] {
+				continue
+			}
+			seen[dcim] = true
+
+			plat := PlatformMounted
+			displayName := locales.DevNameMountedMac(e.Name())
+			lowerName := strings.ToLower(e.Name())
+			if isGVFS {
+				switch {
+				case strings.HasPrefix(lowerName, "afc:"):
+					// GVFS AFC mount of an iPhone/iPad: mark as iOS so delete guard remains strictly read-only.
+					plat = PlatformIOS
+					displayName = "Apple iPhone / iPad (GVFS)"
+				case strings.HasPrefix(lowerName, "mtp:"), strings.HasPrefix(lowerName, "gphoto2:"):
+					plat = PlatformAndroid
+					displayName = e.Name()
+				}
+			}
+
+			out = append(out, Device{
+				ID:         "mount:" + dcim,
+				Name:       displayName,
+				Serial:     volPath,
+				Platform:   plat,
+				Transport:  TransportMounted,
+				MountRoot:  dcim,
+				Ready:      true,
+				StatusHint: locales.DevHintMounted(dcim),
+			})
+		}
+	}
+	return out
+}
+
+func findDCIMDir(base string, maxDepth int) string {
+	direct := filepath.Join(base, "DCIM")
+	if info, err := os.Stat(direct); err == nil && info.IsDir() {
+		return direct
+	}
+	if maxDepth <= 1 {
+		return ""
+	}
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		if found := findDCIMDir(filepath.Join(base, e.Name()), maxDepth-1); found != "" {
+			return found
+		}
+	}
+	return ""
 }
 
 // ScanAndStage pulls or scans media from a connected device into stagingBaseDir so full EXIF/QuickTime
@@ -424,6 +512,8 @@ func DiagnosticSummaryIn(locale string) string {
 	} else {
 		if findAFCClientPath() != "" {
 			parts = append(parts, m.DiagAFCReady())
+		} else if runtime.GOOS == "linux" {
+			parts = append(parts, m.DiagAFCMissingLinux())
 		} else {
 			parts = append(parts, m.DiagAFCMissing())
 		}

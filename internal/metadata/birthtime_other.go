@@ -1,4 +1,4 @@
-//go:build !darwin && !windows
+//go:build !darwin && !windows && !linux
 
 package metadata
 
@@ -7,6 +7,6 @@ import (
 	"time"
 )
 
-func fileBirthTime(_ os.FileInfo) (time.Time, bool) {
+func fileBirthTime(_ string, _ os.FileInfo) (time.Time, bool) {
 	return time.Time{}, false
 }

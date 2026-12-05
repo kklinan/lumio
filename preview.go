@@ -276,9 +276,40 @@ func decodePhotoPreview(path, extLower string) (*ui.Bitmap, error) {
 				return bmp, nil
 			}
 		}
+	} else if runtime.GOOS == "linux" {
+		if jpgData, convErr := renderLinuxPreview(path, extLower); convErr == nil {
+			if bmp, decErr := ui.DecodeBitmap(jpgData); decErr == nil && bmp != nil {
+				return bmp, nil
+			}
+		}
 	}
 
 	return nil, fmt.Errorf("unsupported preview format: %s", extLower)
+}
+
+func renderLinuxPreview(srcPath, extLower string) ([]byte, error) {
+	tmpDir, err := os.MkdirTemp("", "lumio-preview-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpDir)
+
+	outPath := filepath.Join(tmpDir, "preview.jpg")
+	if extLower == ".heic" || extLower == ".heif" || extLower == ".avif" {
+		if bin, err := exec.LookPath("heif-convert"); err == nil {
+			if exec.Command(bin, "-q", "85", srcPath, outPath).Run() == nil {
+				return os.ReadFile(outPath)
+			}
+		}
+	}
+	for _, binName := range []string{"magick", "convert"} {
+		if bin, err := exec.LookPath(binName); err == nil {
+			if exec.Command(bin, srcPath+"[0]", "-auto-orient", "-thumbnail", "1200x1200>", outPath).Run() == nil {
+				return os.ReadFile(outPath)
+			}
+		}
+	}
+	return nil, fmt.Errorf("no linux preview converter available")
 }
 
 func renderMacOSSIPSPreview(srcPath string) ([]byte, error) {

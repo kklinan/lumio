@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func fileBirthTime(info os.FileInfo) (time.Time, bool) {
+func fileBirthTime(_ string, info os.FileInfo) (time.Time, bool) {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok && st != nil {
 		sec, nsec := st.Birthtimespec.Sec, st.Birthtimespec.Nsec
 		if sec > 0 {

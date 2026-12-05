@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func fileBirthTime(info os.FileInfo) (time.Time, bool) {
+func fileBirthTime(_ string, info os.FileInfo) (time.Time, bool) {
 	if d, ok := info.Sys().(*syscall.Win32FileAttributeData); ok && d != nil {
 		ns := d.CreationTime.Nanoseconds()
 		if ns > 0 {
