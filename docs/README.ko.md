@@ -4,6 +4,8 @@
 
 [github.com/egoist/mygo](https://github.com/egoist/mygo) **순수 Go 네이티브 GPU UI (`package ui`)**로 제작된 크로스 플랫폼 사진·동영상 정리 도구입니다. **macOS**, **Windows**, **Linux**를 모두 지원합니다 (`CGO_ENABLED=0`, WebView 런타임 불필요).
 
+![Lumio 사진 정리 스크린샷](screenshots/lumio.png)
+
 ## 주요 기능
 
 1. **3가지 앨범 가져오기 방식**

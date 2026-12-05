@@ -4,6 +4,8 @@
 
 Eine plattformübergreifende Desktop-App in reinem Go mit [github.com/egoist/mygo](https://github.com/egoist/mygo) **nativer GPU-UI (`package ui`)** für **macOS**, **Windows** und **Linux** (`CGO_ENABLED=0`, ohne WebView- oder JS-Runtime).
 
+![Lumio Foto-Organizer Screenshot](screenshots/lumio.png)
+
 ## Hauptfunktionen
 
 1. **Drei Importquellen**

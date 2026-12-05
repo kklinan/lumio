@@ -4,6 +4,8 @@
 
 基於 [github.com/egoist/mygo](https://github.com/egoist/mygo) **純 Go 原生 GPU UI (`package ui`)** 開發的跨平台手機相簿（照片與影片）歸檔整理桌面應用程式，支援 **macOS**、**Windows** 與 **Linux**（`CGO_ENABLED=0`，零 WebView / 前端執行期依賴）。
 
+![Lumio 相簿整理應用程式截圖](screenshots/lumio.png)
+
 ## 核心功能
 
 1. **三種相簿匯入來源**

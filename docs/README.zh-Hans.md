@@ -4,6 +4,8 @@
 
 基于 [github.com/egoist/mygo](https://github.com/egoist/mygo) **纯 Go 原生 GPU UI (`package ui`)** 开发的跨平台手机相册（照片和视频）归档整理桌面应用，支持 **macOS**、**Windows** 与 **Linux**（`CGO_ENABLED=0`，零 WebView / 前端运行时依赖）。
 
+![Lumio 相册整理应用截图](screenshots/lumio.png)
+
 ## 核心功能
 
 1. **三种相册导入来源**

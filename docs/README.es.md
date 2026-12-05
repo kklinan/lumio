@@ -4,6 +4,8 @@
 
 Aplicación de escritorio multiplataforma en Go puro basada en [github.com/egoist/mygo](https://github.com/egoist/mygo) **UI nativa acelerada por GPU (`package ui`)**, compatible con **macOS**, **Windows** y **Linux** (`CGO_ENABLED=0`, sin WebView ni dependencias de runtime JS).
 
+![Captura de pantalla de Lumio](screenshots/lumio.png)
+
 ## Características principales
 
 1. **Tres fuentes de importación**

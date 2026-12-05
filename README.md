@@ -4,6 +4,8 @@
 
 A fast, pure-Go desktop photo & video organizer built with [github.com/egoist/mygo](https://github.com/egoist/mygo) **native GPU UI (`package ui`)**, supporting **macOS**, **Windows**, and **Linux** (`CGO_ENABLED=0`, zero WebView / JS runtime dependencies).
 
+![Lumio Photo Organizer Screenshot](docs/screenshots/lumio.png)
+
 ## Key Features
 
 1. **Three Import Sources**

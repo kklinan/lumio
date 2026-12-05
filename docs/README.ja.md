@@ -4,6 +4,8 @@
 
 [github.com/egoist/mygo](https://github.com/egoist/mygo) の **純 Go ネイティブ GPU UI (`package ui`)** で構築されたクロスプラットフォーム写真・動画整理アプリです。**macOS**・**Windows**・**Linux** に対応しています（`CGO_ENABLED=0`、WebView ランタイム不要）。
 
+![Lumio 写真整理スクリーンショット](screenshots/lumio.png)
+
 ## 主な機能
 
 1. **3 つのインポート方法**
