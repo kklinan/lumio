@@ -99,6 +99,7 @@ type Result struct {
 	CameraModel       string
 	MotionPhoto       bool
 	MotionVideoOffset int64
+	IsScreenshot      bool
 }
 
 // FormatCameraName returns a filesystem-safe camera label such as "iPhone_16_Pro" or "Sony_ILCE-7M4".
@@ -164,6 +165,18 @@ func ExtractFromFile(path string, origName string, fallbackTime time.Time) (Resu
 	var camMake, camModel string
 	var motionPhoto bool
 	var motionOffset int64
+	finish := func(t time.Time, src, mk, md string) Result {
+		return Result{
+			CaptureTime:       t,
+			Source:            src,
+			Kind:              kind,
+			CameraMake:        mk,
+			CameraModel:       md,
+			MotionPhoto:       motionPhoto,
+			MotionVideoOffset: motionOffset,
+			IsScreenshot:      detectScreenshot(f, path, origName, ext, mk, md),
+		}
+	}
 	switch ext {
 	case ".jpg", ".jpeg":
 		if off, ok := detectMotionPhotoFromFile(f, info.Size()); ok {
@@ -172,41 +185,37 @@ func ExtractFromFile(path string, origName string, fallbackTime time.Time) (Resu
 		}
 		_, _ = f.Seek(0, 0)
 		if t, src, mk, md, ok := ExtractJPEGInfo(f); ok {
-			return Result{
-				CaptureTime: t, Source: src, Kind: kind,
-				CameraMake: mk, CameraModel: md,
-				MotionPhoto: motionPhoto, MotionVideoOffset: motionOffset,
-			}, nil
+			return finish(t, src, mk, md), nil
 		} else {
 			camMake, camModel = mk, md
 		}
 	case ".heic", ".heif", ".avif", ".cr3":
 		if t, src, mk, md, ok := ExtractHEIFInfo(f, info.Size()); ok {
-			return Result{CaptureTime: t, Source: src, Kind: kind, CameraMake: mk, CameraModel: md}, nil
+			return finish(t, src, mk, md), nil
 		} else {
 			camMake, camModel = mk, md
 		}
 	case ".png":
 		if t, src, mk, md, ok := ExtractPNGInfo(f); ok {
-			return Result{CaptureTime: t, Source: src, Kind: kind, CameraMake: mk, CameraModel: md}, nil
+			return finish(t, src, mk, md), nil
 		} else {
 			camMake, camModel = mk, md
 		}
 	case ".webp":
 		if t, src, mk, md, ok := ExtractWebPInfo(f); ok {
-			return Result{CaptureTime: t, Source: src, Kind: kind, CameraMake: mk, CameraModel: md}, nil
+			return finish(t, src, mk, md), nil
 		} else {
 			camMake, camModel = mk, md
 		}
 	case ".tif", ".tiff", ".dng", ".cr2", ".nef", ".arw", ".orf", ".rw2":
 		if t, src, mk, md, ok := ExtractTIFFStreamInfo(f); ok {
-			return Result{CaptureTime: t, Source: src, Kind: kind, CameraMake: mk, CameraModel: md}, nil
+			return finish(t, src, mk, md), nil
 		} else {
 			camMake, camModel = mk, md
 		}
 	case ".mp4", ".mov", ".m4v", ".3gp":
 		if t, src, mk, md, ok := ExtractVideoInfo(f, info.Size()); ok {
-			return Result{CaptureTime: t, Source: src, Kind: kind, CameraMake: mk, CameraModel: md}, nil
+			return finish(t, src, mk, md), nil
 		} else {
 			camMake, camModel = mk, md
 		}
@@ -214,38 +223,22 @@ func ExtractFromFile(path string, origName string, fallbackTime time.Time) (Resu
 
 	// 2. Filename pattern fallback (e.g., Android/Screenshot/WeChat exported media without EXIF).
 	if t, ok := ParseFilenameDate(origName); ok {
-		return Result{
-			CaptureTime: t, Source: "文件名时间", Kind: kind,
-			CameraMake: camMake, CameraModel: camModel,
-			MotionPhoto: motionPhoto, MotionVideoOffset: motionOffset,
-		}, nil
+		return finish(t, "文件名时间", camMake, camModel), nil
 	}
 
 	// 3. Explicit device/browser timestamp if provided (for temporary pulled/uploaded files whose local BirthTime is "now").
 	if !fallbackTime.IsZero() && isValidYear(fallbackTime.Year()) {
-		return Result{
-			CaptureTime: fallbackTime.In(time.Local), Source: "设备文件时间", Kind: kind,
-			CameraMake: camMake, CameraModel: camModel,
-			MotionPhoto: motionPhoto, MotionVideoOffset: motionOffset,
-		}, nil
+		return finish(fallbackTime.In(time.Local), "设备文件时间", camMake, camModel), nil
 	}
 
 	// 4. OS file creation time (BirthTime on macOS/Windows/Linux) vs ModTime (take the earlier valid timestamp, as copying often resets BirthTime while preserving ModTime or vice versa).
 	modT := info.ModTime().In(time.Local)
 	if birthT, ok := fileBirthTime(path, info); ok {
 		if !isValidYear(modT.Year()) || birthT.Before(modT) {
-			return Result{
-				CaptureTime: birthT, Source: "文件创建时间", Kind: kind,
-				CameraMake: camMake, CameraModel: camModel,
-				MotionPhoto: motionPhoto, MotionVideoOffset: motionOffset,
-			}, nil
+			return finish(birthT, "文件创建时间", camMake, camModel), nil
 		}
 	}
-	return Result{
-		CaptureTime: modT, Source: "文件修改时间", Kind: kind,
-		CameraMake: camMake, CameraModel: camModel,
-		MotionPhoto: motionPhoto, MotionVideoOffset: motionOffset,
-	}, nil
+	return finish(modT, "文件修改时间", camMake, camModel), nil
 }
 
 // ParseFilenameDate extracts a timestamp encoded in common mobile photo/video filenames.

@@ -82,7 +82,8 @@ type SourceItem struct {
 	CameraLabel       string
 	MotionPhoto       bool
 	MotionVideoOffset int64
-	ReadOnlySrc       bool   // true for USB / staged items where "move" means move staged temp or copy from device
+	IsScreenshot      bool
+	ReadOnlySrc       bool // true for USB / staged items where "move" means move staged temp or copy from device
 	DeleteStaged      bool   // true if LocalPath is an internal staging file that should be removed after organize
 	DevicePlatform    string // "iOS", "Android", "Storage", or "" for local/LAN
 	DeviceTransport   string // "ADB", "Mounted", "AFC", "WPD", or ""

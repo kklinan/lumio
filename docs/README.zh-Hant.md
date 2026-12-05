@@ -1,59 +1,43 @@
 [English](../README.md) | [简体中文](README.zh-Hans.md) | **繁體中文** | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
 
-# Lumio — 蘋果與安卓手機相簿整理桌面工具
+# Lumio — 跨平台 Apple / Android 相簿整理工具（v2.0）
 
-基於 [github.com/egoist/mygo](https://github.com/egoist/mygo) **純 Go 原生 GPU UI (`package ui`)** 開發的跨平台手機相簿（照片與影片）歸檔整理桌面應用程式，支援 **macOS**、**Windows** 與 **Linux**（`CGO_ENABLED=0`，零 WebView / 前端執行期依賴）。
+以 [github.com/egoist/mygo](https://github.com/egoist/mygo) **純 Go 原生 GPU 介面（`package ui`）** 打造的輕量高效桌面照片與影片整理工具，支援 **macOS / Windows / Linux**（`CGO_ENABLED=0`，零 WebView 與 JS 執行期依賴）。
 
-![Lumio 相簿整理應用程式截圖](screenshots/lumio.png)
+![Lumio v2.0 應用程式截圖](screenshots/lumio.png)
 
 ## 核心功能
 
-1. **三種相簿匯入來源**
-   - **本機資料夾 / 拖曳匯入**：支援選擇任意資料夾或多個媒體檔案，也可直接從 Finder / 檔案總管 / Linux 檔案管理員拖曳資料夾進入視窗。
-   - **USB 手機傳輸線與記憶卡直連**：
-     - **Apple iPhone / iPad**：支援純 Go `usbmuxd` 連線偵測、Windows 原生可攜式裝置 (WPD/MTP `DCIM`) 直讀、macOS/Linux `libimobiledevice` (`afcclient`) 原圖讀取，以及 Linux GVFS AFC 掛載磁碟區（iPhone 維持唯讀匯入，絕不誤刪裝置原圖）。
-     - **Android 手機**：支援 Windows 原生可攜式裝置 (MTP) 直讀、全平台 `adb` (`DCIM` / `Pictures` / `Movies`) 高速掃描拉取、Linux GVFS MTP 掛載以及外接 SD 卡/行動儲存裝置。
-   - **區域網路掃碼無線傳圖**：內建純 Go QR Code 產生器與多語言局域網 HTTP 上傳網頁，手機端支援上傳前縮圖佇列與單項移除、多語言切換，以及電腦端安全歸檔完成回執。
+1. **三種來源匯入與升級版區網掃碼快傳**
+   - **本機資料夾與拖放**：支援選取資料夾、檔案或直接拖放匯入。
+   - **USB 手機與記憶卡直連**：支援 Apple iPhone/iPad（嚴格唯讀，絕不刪除原圖）與 Android ADB / MTP / 記憶卡。
+   - **區網掃碼無線快傳**：內建純 Go QR Code 與手機上傳網頁，支援 **傳前預檢去重（`/preflight`）**、**大影片 4 MB 分片續傳與重試（`/upload-chunk`）**、即時傳輸速率（MB/s）、待傳預覽佇列、網頁內切換語言與電腦端歸檔回執。
 
-2. **精準拍攝日期擷取（純 Go 中繼資料解析）**
-   - **照片**：解析 JPEG EXIF (`DateTimeOriginal` + `SubSecTimeOriginal` + `OffsetTimeOriginal`)、iPhone `.HEIC/.HEIF/.AVIF` ISOBMFF 內嵌 EXIF、PNG `eXIf`/`tIME`、WebP EXIF、RAW/TIFF/DNG EXIF。
-   - **影片**：解析 QuickTime Metadata (`com.apple.quicktime.creationdate`，保留時區)、`udta`、MP4/MOV `mvhd` 建立時間。
-   - **智慧回退**：無內嵌中繼資料時自動辨識常見手機/截圖檔名時間戳記，最終回退至系統檔案建立時間（macOS / Windows / Linux `statx` `BirthTime`）或修改時間。
+2. **精準拍攝時間、相機機型解析與批次時間校準**
+   - 支援 JPEG EXIF（含 `Make`/`Model`）、iPhone `.HEIC/.HEIF/.AVIF`、PNG、WebP、RAW/TIFF/DNG 與 QuickTime/MP4 影片中繼資料解析。
+   - **批次時間校準**：支援 `-12h ~ +12h` 時區偏移、自訂偏移或指定精準日期時間，提供一鍵還原原始時間與選用**無損寫回 JPEG EXIF `DateTimeOriginal`**。
 
-3. **依年/月目錄歸檔、去重與安全刪除**
-   - 自動在目標目錄下建立 **`<年>/<月>`** 二級目錄（如 `2026/01`、`2026/11`）。
-   - 月份目錄內依拍攝/建立時間升序排列，支援兩種命名格式：
-     - **年月日時分秒 + 序號**：如 `20261126094101001.jpg`（同秒內從 `001` 遞增）
-     - **年月日 + 序號**：如 `20261126001.jpg`（同日內依時間從 `001` 遞增）
-   - 支援 **複製（預設，保留原檔）** 與 **移動** 模式、**SHA-256 重複檔案自動略過**、**增量歸檔自動順延序號**、**Apple 原況照片 (`HEIC + MOV`) 同名配對**。
-   - 可選擇開啟 **整理成功後刪除裝置原檔**（具危險操作二次確認；僅支援 Android ADB 與外接記憶卡，不支援刪除 iPhone 原圖）。
+3. **自訂範本、多設定預設、WebDAV / NAS 與 HEIC 轉 JPG**
+   - **目錄與檔名範本**：內建預設格式與**自訂範本**（`{YYYY}` `{MM}` `{DD}` `{HH}` `{mm}` `{ss}` `{seq}` `{orig}` `{camera}` `{kind}`）及即時路徑預覽。
+   - **多設定預設（Profiles）**：開箱內建 4 套預設（**預設**、**相容 JPG**、**依日與機型**、**家用 NAS**），可自由新增、切換與管理。
+   - **增量指紋索引與 WebDAV / NAS 輸出**：本機維護 `.lumio-index.json` 加速增量比對；支援直連遠端 **WebDAV / NAS**（連線測試、`MKCOL`、`HEAD` 判重、`PUT` 串流上傳）。
+   - **選用 HEIC → JPG 轉換**：歸檔時轉為通用 JPEG（品質 50–100）並保留 EXIF 拍攝時間。
+   - **通用伴生檔配對與 Android 動態照片**：支援 **Live Photo（`HEIC+MOV+AAE`）** 與 **`RAW+JPG+XMP`** 同號歸檔，並支援 **Android Motion Photo** 一鍵擷取播放內嵌短片。
 
-4. **桌面端媒體預覽與小螢幕自適應版面**
-   - 內建照片（自動 EXIF 轉正、macOS `sips` / Linux `heif-convert` / ImageMagick 輔助）與硬體加速影片預覽，並支援上下拖曳分隔線調整媒體預覽區高度。
-   - 左側設定區與主體區之間提供**滑鼠移過自動浮現的三角收合/展開手柄**；在 13 吋等小螢幕無法完整展開內嵌預覽區時，自動開啟**單一可重複使用的預覽彈窗**，切換新檔案原地更新同一視窗。
+4. **一鍵安全復原、相似圖去重、智慧過濾與統計看板**
+   - **歷史紀錄與一鍵復原**：原子記錄最近 50 批次並以 SHA-256 驗證安全還原複製/移動與清理空資料夾。
+   - **相似圖智慧去重**：純 Go 64-bit `dHash` + BK-Tree 聚類演算法辨識連拍與壓縮副本，自動推薦保留高解析度 EXIF 原片。
+   - **智慧掃描過濾**：預設跳過 macOS 套件目錄（`.app`/`.photoslibrary`），支援排除 TIFF/GIF、**跳過螢幕截圖**（識別系統屬性、EXIF/PNG 標記、截圖資料夾、iOS `IMG_*.PNG` 與常見截圖工具）、最小容量與嚴格校驗的日期範圍。
+   - **相簿統計看板**：視覺化呈現媒體類型、熱門月份、相機機型分布與重複檔案可節省空間。
 
-5. **國際化多語言支援（8 種語言）**
-   - 內建 **简体中文 (`zh-Hans`)、繁體中文 (`zh-Hant`)、English (`en`)、日本語 (`ja`)、한국어 (`ko`)、Español (`es`)、Français (`fr`)、Deutsch (`de`)**。
+5. **內建媒體預覽、批次選片與 8 國語言**
+   - 支援圖片/影片預覽、可拖曳垂直分隔條、小螢幕單一複用預覽彈窗、批次勾選與鍵盤快捷鍵（`↑`/`↓`、`Space`、`Delete`），完整支援 8 種語言。
 
-## 開發與建置指令
+## 開發與建置
 
 ```bash
-# 開發模式（即時熱重載）
-go tool mygo dev
-
-# 驗證多語言目錄並重新產生型別安全的 locales 程式碼
 go tool mygo i18n check && go tool mygo generate
-
-# 靜態檢查
 go tool mygo vet .
-
-# 執行全部單元測試與無頭原生 UI 測試
 CGO_ENABLED=0 go test ./...
-
-# 交叉編譯打包 macOS (Universal)、Windows (x64) 與 Linux (amd64 / arm64)
 go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64,linux/arm64
 ```
-
-### Linux 執行說明
-- 採用純 Go 原生 GPU UI（`linux.webview = false`），僅依賴基礎 GTK3，無需安裝 WebKitGTK。
-- 建置產物包含 `.deb`、`.rpm`、`PKGBUILD`（Arch Linux）以及 `.tar.gz` + `install.sh`。

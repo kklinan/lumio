@@ -784,4 +784,15 @@ func TestV20ProfilesWebDAVHEICAndStatsDashboard(t *testing.T) {
 	if len(a.profiles) != 4 || a.activeProfileID != profileIDDefault {
 		t.Fatalf("expected 4 profiles and active=default after delete, got len=%d active=%q", len(a.profiles), a.activeProfileID)
 	}
+
+	// 5. Verify built-in & generic "默认" preset names localize dynamically across languages.
+	legacyProf := Profile{ID: "prof-legacy", Name: "默认"}
+	a.language = "en"
+	if got := a.profileDisplayName(legacyProf, a.msgs(nil)); got != "Default" {
+		t.Fatalf("expected legacy '默认' preset to localize in English, got %q", got)
+	}
+	a.language = "ja"
+	if got := a.profileDisplayName(legacyProf, a.msgs(nil)); got != "デフォルト" {
+		t.Fatalf("expected legacy '默认' preset to localize in Japanese, got %q", got)
+	}
 }

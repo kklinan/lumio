@@ -348,3 +348,41 @@ func TestWriteJPEGExifDateTime(t *testing.T) {
 		t.Fatalf("expected inserted EXIF time %v, got %+v", newTime, res2)
 	}
 }
+
+func TestScreenshotDetection(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. iOS PNG screenshot (IMG_4821.PNG) -> detected even without "screenshot" in filename
+	iosPNG := filepath.Join(dir, "IMG_4821.PNG")
+	_ = os.WriteFile(iosPNG, []byte("\x89PNG\r\n\x1a\n"), 0o644)
+	r1, err := ExtractFromFile(iosPNG, "IMG_4821.PNG", time.Time{})
+	if err != nil || !r1.IsScreenshot {
+		t.Fatalf("expected iOS IMG_4821.PNG to be detected as screenshot, got %+v err=%v", r1, err)
+	}
+
+	// 2. Android/Windows file inside Screenshots/ directory with opaque numeric name -> detected
+	scDir := filepath.Join(dir, "Screenshots")
+	_ = os.MkdirAll(scDir, 0o755)
+	androidSc := filepath.Join(scDir, "1000051210.jpg")
+	_ = os.WriteFile(androidSc, []byte{0xFF, 0xD8, 0xFF, 0xD9}, 0o644)
+	r2, err := ExtractFromFile(androidSc, "1000051210.jpg", time.Time{})
+	if err != nil || !r2.IsScreenshot {
+		t.Fatalf("expected file inside Screenshots/ dir to be detected as screenshot, got %+v err=%v", r2, err)
+	}
+
+	// 3. Embedded EXIF/XMP "Screenshot" marker inside renamed JPEG -> detected
+	markerJPG := filepath.Join(dir, "renamed.jpg")
+	_ = os.WriteFile(markerJPG, append([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10}, []byte("UserComment:Screenshot\xFF\xD9")...), 0o644)
+	r3, err := ExtractFromFile(markerJPG, "renamed.jpg", time.Time{})
+	if err != nil || !r3.IsScreenshot {
+		t.Fatalf("expected embedded Screenshot marker to be detected, got %+v err=%v", r3, err)
+	}
+
+	// 4. Normal camera photo IMG_4821.JPG -> NOT falsely flagged
+	normalJPG := filepath.Join(dir, "IMG_4821.JPG")
+	_ = os.WriteFile(normalJPG, []byte{0xFF, 0xD8, 0xFF, 0xD9}, 0o644)
+	r4, err := ExtractFromFile(normalJPG, "IMG_4821.JPG", time.Time{})
+	if err != nil || r4.IsScreenshot {
+		t.Fatalf("normal camera photo IMG_4821.JPG must NOT be flagged as screenshot, got %+v err=%v", r4, err)
+	}
+}

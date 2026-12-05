@@ -1,65 +1,60 @@
 [English](../README.md) | **简体中文** | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
 
-# Lumio — 苹果与安卓手机相册整理桌面工具
+# Lumio — 跨平台苹果/安卓相册整理工具（v2.0）
 
-基于 [github.com/egoist/mygo](https://github.com/egoist/mygo) **纯 Go 原生 GPU UI (`package ui`)** 开发的跨平台手机相册（照片和视频）归档整理桌面应用，支持 **macOS**、**Windows** 与 **Linux**（`CGO_ENABLED=0`，零 WebView / 前端运行时依赖）。
+基于 [github.com/egoist/mygo](https://github.com/egoist/mygo) **纯 Go 原生 GPU 界面（`package ui`）** 构建的高性能轻量级桌面照片与视频整理工具，支持 **macOS / Windows / Linux**（`CGO_ENABLED=0`，零 WebView 与 JS 运行时依赖）。
 
-![Lumio 相册整理应用截图](screenshots/lumio.png)
+![Lumio v2.0 应用界面截图](screenshots/lumio.png)
 
 ## 核心功能
 
-1. **三种相册导入来源**
-   - **本地文件夹 / 拖拽导入**：支持选择任意文件夹或多个媒体文件，也可直接从 Finder / 资源管理器 / Linux 文件管理器拖拽相册目录进入窗口。
-   - **USB 手机数据线与存储卡直连**：
-     - **Apple iPhone / iPad**：支持纯 Go `usbmuxd` 连接检测、Windows 原生便携设备 (WPD/MTP `DCIM`) 直读、macOS/Linux `libimobiledevice` (`afcclient`) 原图读取，以及 Linux GVFS AFC 挂载卷（iPhone 保持只读导入，绝不误删设备原图）。
-     - **Android 手机**：支持 Windows 原生便携设备 (MTP) 直读、全平台 `adb` (`DCIM` / `Pictures` / `Movies`) 高速扫描拉取、Linux GVFS MTP 挂载以及外置 SD 卡/移动存储卷。
-   - **局域网扫码无线传图**：内置纯 Go 二维码生成与局域网 HTTP 多语言上传页面，手机端支持上传前预览队列与单项移除、多语言切换，以及电脑端安全归档完成回执。
+1. **三种来源导入 + 局域网扫码快传升级**
+   - **本地目录与拖拽**：支持选择文件夹、选择文件，以及直接从系统文件管理器拖入照片/视频目录。
+   - **USB 手机与存储设备直连**：
+     - **苹果 iPhone / iPad**：纯 Go `usbmuxd` 检测、Windows 便携设备（WPD/MTP `DCIM`）、macOS/Linux `libimobiledevice`（`afcclient`）与 Linux GVFS AFC 挂载（严格只读，绝不删除 iPhone 原图）。
+     - **安卓手机与存储卡**：Windows MTP/WPD、跨平台 `adb`（`DCIM` / `Pictures` / `Movies`）、Linux GVFS MTP 与可移动磁盘 / SD 卡。
+   - **局域网扫码无线快传**：内置纯 Go 二维码与手机上传网页，支持：
+     - **传前预检去重（`/preflight`）**：手机浏览器端纯 JS SHA-256 快速指纹校验，已归档文件直接跳过上传（普通 HTTP 局域网同样可用）。
+     - **大视频分片续传（`/upload-chunk`）**：超过 20 MB 自动按 4 MB 分片上传，单片自动重试 3 次，实时显示传输速率（MB/s）并提供「重试失败项」。
+     - **上传前预览队列、页面内语言切换与电脑端归档回执**。
 
-2. **精准拍摄日期提取（纯 Go 元数据解析）**
-   - **照片**：解析 JPEG EXIF (`DateTimeOriginal` + `SubSecTimeOriginal` + `OffsetTimeOriginal`)、iPhone `.HEIC/.HEIF/.AVIF` ISOBMFF 内嵌 EXIF、PNG `eXIf`/`tIME`、WebP EXIF、RAW/TIFF/DNG EXIF。
-   - **视频**：解析 QuickTime Metadata (`com.apple.quicktime.creationdate`，保留时区)、`udta`、MP4/MOV `mvhd` 创建时间。
-   - **智能回退**：无内嵌元数据时自动识别常见手机/截图/微信文件名时间戳（如 `IMG_20261126_094101.jpg`、`mmexport...`），最终回退至系统文件创建时间（macOS / Windows / Linux `statx` `BirthTime`）或修改时间。
+2. **精准拍摄时间、相机机型解析与批量时间校准**
+   - 原生解析 JPEG EXIF（含 `Make`/`Model` 机型）、iPhone `.HEIC/.HEIF/.AVIF`、PNG `eXIf`/`tIME`、WebP、RAW/TIFF/DNG 及 QuickTime/MP4 视频元数据，自动回退文件名日期与系统创建时间。
+   - **拍摄时间批量校准**：支持 `-12h ~ +12h` 快捷时区偏移、自定义小时/分钟偏移或指定精确时间，提供前后对比预览、一键恢复原始时间，并可选**无损写回 JPEG EXIF `DateTimeOriginal`**（不重编码像素）。
 
-3. **按年/月目录归档、去重与安全删除**
-   - 自动在目标目录下创建 **`<年>/<月>`** 二级目录（如 `2026/01`、`2026/11`）。
-   - 月份目录内按拍摄/创建时间升序排列，支持自由切换两种命名格式：
-     - **年月日时分秒 + 序号**：如 `20261126094101001.jpg`（同秒内从 `001` 递增）
-     - **年月日 + 序号**：如 `20261126001.jpg`（同日内按时间升序从 `001` 递增）
-   - 支持 **复制（默认，保留原件）** 与 **移动** 模式、**SHA-256 重复文件自动跳过**、**增量归档自动顺延序号**、**Apple 实况照片 (`HEIC + MOV`) 同名配对**。
-   - 可选开启 **整理成功后删除设备原文件**（带危险操作二次确认；仅支持 Android ADB 与外置存储卡，不支持删除 iPhone 原图）。
+3. **自定义模板、多配置预设、WebDAV / NAS 与 HEIC 转 JPG**
+   - **目录与命名模板**：内置两套经典规则（`YYYYMMDDHHmmss + 序号`、`YYYYMMDD + 序号`）与**自定义模板**（`{YYYY}` `{MM}` `{DD}` `{HH}` `{mm}` `{ss}` `{seq}` `{orig}` `{camera}` `{kind}`），支持变量点击插入与实时路径预览。
+   - **多配置预设（Profiles）**：开箱内置 4 套实用预设（**默认**、**兼容 JPG**、**按天与机型**、**家庭 NAS**），支持自由新建、切换、修改与删除。
+   - **增量指纹索引与 WebDAV / NAS 远程输出**：本地归档维护 `.lumio-index.json` 避免重复全量算哈希；支持直连远程 **WebDAV / NAS**（连接测试、递归 `MKCOL`、`HEAD` 判重与流式重试 `PUT`）。
+   - **可选 HEIC → JPG 转换**：按需将苹果 HEIC/HEIF 转为通用 JPEG（质量 50–100 可调），完整保留 EXIF 拍摄时间。
+   - **通用伴生文件配对与安卓动态照片**：自动配对 **Apple 实况照片（`HEIC+MOV+AAE`）** 与 **相机 `RAW+JPG+XMP`** 同号归档；识别 **Android 动态照片（Motion Photo）** 并支持一键提取播放内嵌短视频。
 
-4. **桌面端媒体预览与小屏自适应布局**
-   - 内置图片（含自动 EXIF 方向校正、macOS `sips` / Linux `heif-convert` / ImageMagick 辅助）与硬件加速视频预览，支持上下拖拽分隔线自由调整媒体预览区与文件信息区高度。
-   - 左侧设置区与主体区之间提供**鼠标划过自动浮现的三角收起/展开手柄**；在小屏（如 13 寸笔记本）无法完整展开内嵌预览区时，自动弹出**单一可复用的预览窗口**，切换新文件原地刷新同一个预览框。
-   - 列表与预览区均支持单条「移出列表」、移至系统废纸篓/回收站删除本地原文件或已归档文件。
+4. **一键安全撤销、相似图去重、智能过滤与统计看板**
+   - **事务历史与一键撤销**：原子记录最近 50 次整理批次，带目标 SHA-256 校验安全回滚复制/移动并回收空目录，自动保护被外部修改的文件及临时/已删设备原图。
+   - **相似图智能去重**：纯 Go 64-bit `dHash` + BK-Tree 聚类引擎，快速识别连拍照片与微信转发压缩副本，自动推荐保留高分辨率 EXIF 原片。
+   - **智能扫描过滤**：默认跳过 `.app`/`.photoslibrary` 等 macOS 包目录；支持排除 TIFF/GIF、**跳过截图**（综合识别 macOS 扩展属性、EXIF/PNG 标记、`Screenshots/` 截屏目录、iOS `IMG_*.PNG` 及主流截图工具）、最小体积（KB）与严格校验的起止日期区间。
+   - **相册统计看板**：按媒体类型（普通照片 / RAW / 视频 / 附属文件）、热门月份、相机机型展示分布柱状图，并高亮重复文件可节省空间。
 
-5. **国际化多语言支持（8 种语言）**
-   - 内置 **English (`en`)、简体中文 (`zh-Hans`)、繁體中文 (`zh-Hant`)、日本語 (`ja`)、한국어 (`ko`)、Español (`es`)、Français (`fr`)、Deutsch (`de`)**。
-   - 桌面端默认跟随系统语言，支持顶部栏实时切换并持久化；手机扫码上传网页同样支持自动识别与页内手动切换。
+5. **内置媒体预览、批量选片与 8 国语言**
+   - 内置照片/视频预览（支持拖拽分隔条缩放、小屏自适应单一复用弹窗、中缝悬浮三角折叠设置栏）。
+   - 支持列表多选勾选、批量移出 / 移至废纸篓（严格保护 iPhone 原图）及快捷键选片（`↑`/`↓` 切换、`Space` 开关预览、`Delete`/`Backspace` 移出）。
+   - 内置 **8 种界面语言**：English、简体中文、繁體中文、日本語、한국어、Español、Français、Deutsch。
 
 ## 开发与构建命令
 
 ```bash
-# 开发模式（实时热重载）
+# 热重载开发调试
 go tool mygo dev
 
-# 校验多语言目录并重新生成类型安全的 locales 代码
+# 校验多语言目录并生成强类型 locales 代码
 go tool mygo i18n check && go tool mygo generate
 
-# 静态检查（包含 MyGo UI 生命周期与协程捕获检查）
+# 静态检查（含 MyGo UI 生命周期与并发规则）
 go tool mygo vet .
 
 # 运行全部单元测试与无头原生 UI 测试
 CGO_ENABLED=0 go test ./...
 
-# 打包当前系统桌面安装包
-go tool mygo build
-
-# 交叉编译打包 macOS (Universal)、Windows (x64) 与 Linux (amd64 / arm64: .deb / .rpm / PKGBUILD / .tar.gz)
+# 全平台编译打包（macOS Universal、Windows x64、Linux amd64/arm64）
 go tool mygo build -platform darwin/universal,windows/amd64,linux/amd64,linux/arm64
 ```
-
-### Linux 运行说明
-- 应用采用纯 Go 原生 GPU UI（`linux.webview = false`），仅依赖基础 GTK3 运行时，无需安装 WebKitGTK。
-- 构建输出包含 `.deb`（Debian/Ubuntu）、`.rpm`（Fedora/openSUSE）、`PKGBUILD`（Arch Linux）以及免包管理的 `.tar.gz` + `install.sh`。
-- 如需通过 USB 直连手机，可按发行版安装 `android-tools-adb`（Android ADB）或 `libimobiledevice` / `gvfs-backends`（iPhone AFC / MTP），或直接使用「扫码快传」无线导入。

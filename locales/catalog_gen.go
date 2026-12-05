@@ -3433,41 +3433,41 @@ func (msgs Messages) ProfileLabel() string {
 	return Catalog.Format(msgs.locale, "profileLabel", nil)
 }
 
-// ProfileDefaultName says "Default (Local YYYY/MM)"
+// ProfileDefaultName says "Default"
 // in the language the app shows.
 func ProfileDefaultName() string { return In(i18n.Locale()).ProfileDefaultName() }
 
-// ProfileDefaultName says "Default (Local YYYY/MM)"
+// ProfileDefaultName says "Default"
 // in the language of msgs.
 func (msgs Messages) ProfileDefaultName() string {
 	return Catalog.Format(msgs.locale, "profileDefaultName", nil)
 }
 
-// ProfileCompatName says "Shareable JPG (HEIC→JPG)"
+// ProfileCompatName says "Shareable JPG"
 // in the language the app shows.
 func ProfileCompatName() string { return In(i18n.Locale()).ProfileCompatName() }
 
-// ProfileCompatName says "Shareable JPG (HEIC→JPG)"
+// ProfileCompatName says "Shareable JPG"
 // in the language of msgs.
 func (msgs Messages) ProfileCompatName() string {
 	return Catalog.Format(msgs.locale, "profileCompatName", nil)
 }
 
-// ProfileProCameraName says "Camera & Day (Custom)"
+// ProfileProCameraName says "Camera & Day"
 // in the language the app shows.
 func ProfileProCameraName() string { return In(i18n.Locale()).ProfileProCameraName() }
 
-// ProfileProCameraName says "Camera & Day (Custom)"
+// ProfileProCameraName says "Camera & Day"
 // in the language of msgs.
 func (msgs Messages) ProfileProCameraName() string {
 	return Catalog.Format(msgs.locale, "profileProCameraName", nil)
 }
 
-// ProfileNASName says "Home NAS (WebDAV)"
+// ProfileNASName says "Home NAS"
 // in the language the app shows.
 func ProfileNASName() string { return In(i18n.Locale()).ProfileNASName() }
 
-// ProfileNASName says "Home NAS (WebDAV)"
+// ProfileNASName says "Home NAS"
 // in the language of msgs.
 func (msgs Messages) ProfileNASName() string {
 	return Catalog.Format(msgs.locale, "profileNASName", nil)

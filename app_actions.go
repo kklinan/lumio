@@ -202,7 +202,7 @@ func (a *app) deleteActiveProfile() {
 func (a *app) profileDisplayName(p Profile, m locales.Messages) string {
 	switch p.ID {
 	case profileIDDefault:
-		if p.Name == "" || p.Name == "Default" {
+		if p.Name == "" || isGenericDefaultProfileName(p.Name) {
 			return m.ProfileDefaultName()
 		}
 	case profileIDCompatJPG:
@@ -218,7 +218,18 @@ func (a *app) profileDisplayName(p Profile, m locales.Messages) string {
 			return m.ProfileNASName()
 		}
 	}
+	if isGenericDefaultProfileName(p.Name) {
+		return m.ProfileDefaultName()
+	}
 	return p.Name
+}
+
+func isGenericDefaultProfileName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "default", "默认", "默认预设", "默认本地归档", "預設", "預設方案", "デフォルト", "기본값", "predeterminado", "par défaut", "standard":
+		return true
+	}
+	return false
 }
 
 func (a *app) activeProfileName(m locales.Messages) string {

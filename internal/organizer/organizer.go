@@ -142,6 +142,7 @@ func ScanLocalPathsWithFilter(ctx context.Context, paths []string, excludeDir st
 			CameraLabel:       metadata.FormatCameraName(metaRes.CameraMake, metaRes.CameraModel),
 			MotionPhoto:       metaRes.MotionPhoto,
 			MotionVideoOffset: metaRes.MotionVideoOffset,
+			IsScreenshot:      metaRes.IsScreenshot,
 		})
 		if onProgress != nil && (i%15 == 0 || i == total-1) {
 			onProgress(ProgressEvent{

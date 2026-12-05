@@ -181,17 +181,24 @@ func isMacOSBundleDir(name string) bool {
 	return ext != "" && macOSBundleExts[ext]
 }
 
-// IsLikelyScreenshot reports whether a filename matches common OS screenshot naming conventions.
+// IsLikelyScreenshot reports whether a filename matches common OS/app screenshot naming conventions.
 func IsLikelyScreenshot(origName string) bool {
-	lower := strings.ToLower(strings.TrimSpace(origName))
-	for _, kw := range []string{
-		"screenshot", "screen shot", "screen_shot", "screenrecording",
-		"截屏", "截图", "螢幕截圖", "屏幕截图",
-		"スクリーンショット", "스크린샷", "captura", "bildschirmfoto",
-	} {
-		if strings.Contains(lower, kw) {
-			return true
-		}
+	return metadata.IsScreenshotName(origName)
+}
+
+// IsLikelyScreenshotItem reports whether item is a screenshot based on extracted OS/EXIF metadata,
+// parent directory (e.g. Screenshots / 截屏), iOS PNG naming, or filename conventions.
+func IsLikelyScreenshotItem(item SourceItem) bool {
+	if item.IsScreenshot {
+		return true
+	}
+	if metadata.IsScreenshotName(item.OrigName) {
+		return true
+	}
+	if metadata.HasScreenshotDirSegment(item.SourceGroup) ||
+		metadata.HasScreenshotDirSegment(item.DisplaySource) ||
+		metadata.HasScreenshotDirSegment(filepath.Dir(item.LocalPath)) {
+		return true
 	}
 	return false
 }
@@ -254,7 +261,7 @@ func MatchesFilter(item SourceItem, f FilterConfig) bool {
 	if f.ExcludeGIF && ext == ".gif" {
 		return false
 	}
-	if f.SkipScreenshots && IsLikelyScreenshot(item.OrigName) {
+	if f.SkipScreenshots && IsLikelyScreenshotItem(item) {
 		return false
 	}
 	if f.MinSizeKB > 0 && item.Kind != metadata.MediaSidecar && item.Size < f.MinSizeKB*1024 {

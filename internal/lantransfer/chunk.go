@@ -385,6 +385,7 @@ func (s *Server) finalizeUploadedFile(
 		CameraLabel:       metadata.FormatCameraName(metaRes.CameraMake, metaRes.CameraModel),
 		MotionPhoto:       metaRes.MotionPhoto,
 		MotionVideoOffset: metaRes.MotionVideoOffset,
+		IsScreenshot:      metaRes.IsScreenshot,
 		ReadOnlySrc:       true,
 		DeleteStaged:      true,
 	}
