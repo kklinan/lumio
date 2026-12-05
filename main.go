@@ -1379,7 +1379,7 @@ func formatBytes(b int64) string {
 
 func main() {
 	mygo.App.SetName("Lumio")
-	mygo.App.SetVersion("1.0.0")
+	mygo.App.SetVersion("1.2.0")
 
 	a := newApp()
 
