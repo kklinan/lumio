@@ -17,6 +17,7 @@ type persistedSettings struct {
 	PairLivePhotos  bool                 `json:"pairLivePhotos"`
 	AutoOrganizeLAN bool                 `json:"autoOrganizeLan"`
 	ThemeMode       int                  `json:"themeMode"` // 0: system, 1: light, 2: dark
+	Language        string               `json:"language,omitempty"`
 }
 
 func defaultSettings() persistedSettings {
@@ -32,10 +33,16 @@ func defaultSettings() persistedSettings {
 		PairLivePhotos:  true,
 		AutoOrganizeLAN: false,
 		ThemeMode:       0,
+		Language:        "",
 	}
 }
 
+var settingsPathOverride string
+
 func settingsFilePath() string {
+	if settingsPathOverride != "" {
+		return settingsPathOverride
+	}
 	dir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil || dir == "" {
 		return ""

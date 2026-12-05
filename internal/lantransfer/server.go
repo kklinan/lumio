@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -18,8 +19,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"lumio/internal/metadata"
 	"lumio/internal/organizer"
+	"lumio/locales"
 )
 
 // Server hosts a local LAN HTTP endpoint so iPhone and Android users can scan a QR code
@@ -164,9 +167,34 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	lang := locales.MatchAcceptLanguage(r.Header.Get("Accept-Language"), i18n.Locale())
+	m := locales.In(lang)
+
+	jsStrings, _ := json.Marshal(map[string]string{
+		"sending":       m.MobileSending(),
+		"skipped":       m.MobileSkipped(),
+		"failed":        m.MobileFailed(),
+		"doneSent":      m.MobileDoneSent(),
+		"doneUnit":      m.MobileDoneUnit(),
+		"skippedPrefix": m.MobileDoneSkippedPrefix(),
+	})
+
+	replacer := strings.NewReplacer(
+		"__HTML_LANG__", html.EscapeString(lang),
+		"__UPLOAD_ENDPOINT__", "/s/"+s.token+"/upload",
+		"__MOBILE_TITLE__", html.EscapeString(m.MobileTitle()),
+		"__MOBILE_BADGE__", html.EscapeString(m.MobileBadge()),
+		"__MOBILE_HEADING__", html.EscapeString(m.MobileHeading()),
+		"__MOBILE_SUBTITLE__", html.EscapeString(m.MobileSubtitle()),
+		"__MOBILE_PICK_BTN__", html.EscapeString(m.MobilePickBtn()),
+		"__MOBILE_PREPARING__", html.EscapeString(m.MobilePreparing()),
+		"__MOBILE_TIP__", html.EscapeString(m.MobileTip()),
+		"__JS_I18N__", string(jsStrings),
+	)
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = io.WriteString(w, strings.ReplaceAll(mobileUploadHTML, "__UPLOAD_ENDPOINT__", "/s/"+s.token+"/upload"))
+	_, _ = io.WriteString(w, replacer.Replace(mobileUploadHTML))
 }
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
@@ -176,19 +204,22 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.Body.Close()
 
+	lang := locales.MatchAcceptLanguage(r.Header.Get("Accept-Language"), i18n.Locale())
+	m := locales.In(lang)
+
 	rawName := strings.TrimSpace(r.URL.Query().Get("name"))
 	if rawName == "" {
 		rawName = r.Header.Get("X-File-Name")
 	}
 	baseName := sanitizeFileName(filepath.Base(rawName))
 	if baseName == "" {
-		http.Error(w, "缺少文件名", http.StatusBadRequest)
+		http.Error(w, m.MobileErrMissingName(), http.StatusBadRequest)
 		return
 	}
 	if metadata.ClassifyExtension(baseName) == metadata.MediaUnknown {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnsupportedMediaType)
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "不支持的文件格式: " + baseName})
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": m.MobileErrUnsupported(baseName)})
 		return
 	}
 
@@ -221,7 +252,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	closeErr := out.Close()
 	if copyErr != nil || closeErr != nil || written == 0 {
 		_ = os.RemoveAll(slotDir)
-		http.Error(w, "上传中断或空文件", http.StatusBadRequest)
+		http.Error(w, m.MobileErrInterrupted(), http.StatusBadRequest)
 		return
 	}
 
@@ -243,7 +274,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		OrigExt:       strings.ToLower(filepath.Ext(baseName)),
 		SourceGroup:   "lan:" + batchID,
 		LocalPath:     localPath,
-		DisplaySource: "[手机无线上传] " + baseName,
+		DisplaySource: locales.MobileSourcePrefix(baseName),
 		Size:          written,
 		Kind:          metaRes.Kind,
 		CaptureTime:   metaRes.CaptureTime,
@@ -346,16 +377,16 @@ func DiscoverLANIPv4s() []string {
 }
 
 const mobileUploadHTML = `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="__HTML_LANG__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Lumio 手机原图快传</title>
+<title>__MOBILE_TITLE__</title>
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft YaHei", sans-serif;
     background: #0f172a; color: #f8fafc; min-height: 100vh; padding: 24px 18px;
     display: flex; flex-direction: column; align-items: center;
   }
@@ -390,18 +421,18 @@ const mobileUploadHTML = `<!DOCTYPE html>
 </head>
 <body>
   <div class="card">
-    <span class="badge">局域网高速直连 · 免流量</span>
-    <h1>Lumio 手机相册导入</h1>
-    <p class="sub">选择手机相册中的照片与视频，将以<strong>无压缩原图</strong>发送至电脑端按拍摄日期自动整理。</p>
+    <span class="badge">__MOBILE_BADGE__</span>
+    <h1>__MOBILE_HEADING__</h1>
+    <p class="sub">__MOBILE_SUBTITLE__</p>
 
     <label class="btn" id="pickLabel">
-      <span>选择照片和视频（支持多选）</span>
+      <span>__MOBILE_PICK_BTN__</span>
       <input type="file" id="fileInput" multiple accept="image/*,video/*,.heic,.heif,.dng,.mov,.mp4">
     </label>
 
     <div class="progress-wrap" id="progWrap">
       <div class="stat">
-        <span id="progText">准备上传…</span>
+        <span id="progText">__MOBILE_PREPARING__</span>
         <span id="progPct">0%</span>
       </div>
       <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
@@ -409,13 +440,12 @@ const mobileUploadHTML = `<!DOCTYPE html>
 
     <div class="log" id="logBox"></div>
 
-    <div class="tip">
-      提示：iPhone 用户在相册选择器底部可点击「选项」确认格式为「当前（保留原片 HEIC/EXIF）」，以便完整保留拍摄时间与实况照片。
-    </div>
+    <div class="tip">__MOBILE_TIP__</div>
   </div>
 
 <script>
 const endpoint = "__UPLOAD_ENDPOINT__";
+const I18N = __JS_I18N__;
 const input = document.getElementById("fileInput");
 const label = document.getElementById("pickLabel");
 const progWrap = document.getElementById("progWrap");
@@ -442,7 +472,7 @@ input.addEventListener("change", async () => {
   let sent = 0, skipped = 0;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    progText.textContent = "正在发送 (" + (i + 1) + "/" + files.length + "): " + f.name;
+    progText.textContent = I18N.sending + " (" + (i + 1) + "/" + files.length + "): " + f.name;
     const url = endpoint + "?name=" + encodeURIComponent(f.name)
       + "&lastModified=" + encodeURIComponent(f.lastModified || 0)
       + "&batch=" + encodeURIComponent(batch);
@@ -468,13 +498,13 @@ input.addEventListener("change", async () => {
           }
         } else {
           skipped++;
-          addLog("跳过: " + f.name, "skip");
+          addLog(I18N.skipped + ": " + f.name, "skip");
         }
         resolve();
       };
       xhr.onerror = () => {
         skipped++;
-        addLog("失败: " + f.name, "skip");
+        addLog(I18N.failed + ": " + f.name, "skip");
         resolve();
       };
       xhr.send(f);
@@ -483,7 +513,7 @@ input.addEventListener("change", async () => {
 
   barFill.style.width = "100%";
   progPct.textContent = "100%";
-  progText.textContent = "全部传输完成！已发送 " + sent + " 个文件" + (skipped ? "（跳过 " + skipped + " 个）" : "");
+  progText.textContent = I18N.doneSent + " " + sent + " " + I18N.doneUnit + (skipped ? " (" + I18N.skippedPrefix + " " + skipped + ")" : "");
   input.value = "";
   input.disabled = false;
   label.style.opacity = "1";

@@ -24,11 +24,18 @@
    - 支持 **复制（默认，保留原文件）** 与 **移动** 两种模式。
    - 支持 **SHA-256 重复文件自动跳过**、**增量归档自动顺延序号**、以及 **Apple 实况照片 (`HEIC + MOV`) 同名配对**。
 
+4. **国际化多语言支持（8 种语言）**
+   - 内置 **简体中文 (`zh-Hans`)、繁體中文 (`zh-Hant`)、English (`en`)、日本語 (`ja`)、한국어 (`ko`)、Español (`es`)、Français (`fr`)、Deutsch (`de`)**。
+   - 默认跟随系统语言，也可在顶部工具栏随时切换并自动持久化；局域网扫码上传网页也会根据手机浏览器 `Accept-Language` 自动适配语言。
+
 ## 开发与构建命令
 
 ```bash
 # 开发模式（实时热重载）
 go tool mygo dev
+
+# 校验多语言目录并重新生成类型安全的 locales 代码
+go tool mygo i18n check && go tool mygo generate
 
 # 静态检查（包含 MyGo UI 生命周期与协程捕获检查）
 go tool mygo vet .

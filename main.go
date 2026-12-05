@@ -14,6 +14,7 @@ import (
 	"lumio/internal/lantransfer"
 	"lumio/internal/metadata"
 	"lumio/internal/organizer"
+	"lumio/locales"
 )
 
 type app struct {
@@ -22,7 +23,8 @@ type app struct {
 	// Persistent configuration
 	cfg             organizer.Config
 	autoOrganizeLAN bool
-	themeMode       int // 0: 跟随系统, 1: 浅色, 2: 深色
+	themeMode       int    // 0: system, 1: light, 2: dark
+	language        string // "" = follow system, or canonical BCP 47 tag
 
 	// UI navigation & selection states
 	sourceTab   int // 0: 本地目录, 1: USB 手机直连, 2: 扫码无线传图
@@ -76,7 +78,7 @@ func newApp() *app {
 	if st.Action == organizer.ActionMove {
 		actIdx = 1
 	}
-	return &app{
+	a := &app{
 		cfg: organizer.Config{
 			TargetDir:      st.TargetDir,
 			Format:         st.Format,
@@ -86,11 +88,13 @@ func newApp() *app {
 		},
 		autoOrganizeLAN: st.AutoOrganizeLAN,
 		themeMode:       st.ThemeMode,
+		language:        st.Language,
 		formatIdx:       fmtIdx,
 		actionIdx:       actIdx,
 		selectedRow:     -1,
-		usbDiagnostic:   devices.DiagnosticSummary(),
 	}
+	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
+	return a
 }
 
 func (a *app) applyTheme(c *ui.Context) {
@@ -113,69 +117,88 @@ func (a *app) applyTheme(c *ui.Context) {
 func (a *app) view(c *ui.Context) {
 	a.applyTheme(c)
 	t := c.Theme()
+	m := a.msgs(c)
 
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
-		a.renderTopBar(c, t)
+		a.renderTopBar(c, t, m)
 		ui.Divider(c)
 		ui.Row(c).Grow(1).AlignItems(ui.Stretch).Children(func() {
-			a.renderLeftSidebar(c, t)
+			a.renderLeftSidebar(c, t, m)
 			ui.Divider(c)
-			a.renderRightWorkspace(c, t)
+			a.renderRightWorkspace(c, t, m)
 		})
 	})
 }
 
-func (a *app) renderTopBar(c *ui.Context, t *ui.Theme) {
-	ui.Row(c).Padding(12, 20).Gap(12).Background(t.Surface.Alpha(0.55)).Children(func() {
+func (a *app) languageButtonLabel(m locales.Messages) string {
+	if a.language == "" {
+		return m.LangAuto()
+	}
+	return locales.Autonym(a.language)
+}
+
+func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	ui.Row(c).Padding(12, 20).Gap(10).Background(t.Surface.Alpha(0.55)).Children(func() {
 		ui.Box(c).Size(34, 34).Radius(9).Background(t.Accent).Center().Children(func() {
 			ui.Icon(c, iconCamera).FontSize(18).TextColor(t.AccentText)
 		})
 		ui.Column(c).Gap(2).Children(func() {
 			ui.Row(c).Gap(8).Children(func() {
-				ui.Text(c, "Lumio 相册整理").FontSize(16).Bold()
+				ui.Text(c, m.TopTitle()).FontSize(16).Bold()
 				ui.Badge(c, "iOS & Android")
 			})
-			ui.Text(c, "按拍摄日期归档至 年/月 目录 · 按创建时间自动排序重命名").FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, m.TopSubtitle()).FontSize(12).TextColor(t.TextMuted)
 		})
 
 		ui.Spacer(c)
 
 		if strings.TrimSpace(a.cfg.TargetDir) != "" {
-			if ui.Button(c, "打开目标目录").OnClick(func() {
+			ui.Button(c, m.TopOpenTarget()).OnClick(func() {
 				_ = os.MkdirAll(a.cfg.TargetDir, 0o755)
 				if a.win != nil {
 					_ = mygo.Shell.OpenPath(a.cfg.TargetDir)
 				}
-			}).Hovered() {
-				// handled by Button
-			}
+			})
 		}
 
+		ui.PopoverMenuButton(c.Key("lang_menu"), a.languageButtonLabel(m), func(menu *ui.Menu) {
+			if menu.Item(m.LangAuto()).Radio(a.language == "").Chosen() {
+				a.setLanguage("")
+			}
+			menu.Separator()
+			for _, lang := range locales.SupportedLanguages {
+				opt := lang
+				if menu.Item(opt.Autonym).Radio(a.language == opt.Tag).Chosen() {
+					a.setLanguage(opt.Tag)
+				}
+			}
+		}).Label(m.LangSelectorLabel())
+
 		prevTheme := a.themeMode
-		ui.Segmented(c.Key("theme_seg"), &a.themeMode, "自动", "浅色", "深色").Label("外观主题")
+		ui.Segmented(c.Key("theme_seg"), &a.themeMode, m.TopThemeAuto(), m.TopThemeLight(), m.TopThemeDark()).Label(m.TopThemeLabel())
 		if a.themeMode != prevTheme {
 			a.persistConfig()
 		}
 	})
 }
 
-func (a *app) renderLeftSidebar(c *ui.Context, t *ui.Theme) {
-	ui.Column(c).Width(372).Shrink(0).AlignItems(ui.Stretch).Background(t.Surface.Alpha(0.3)).Children(func() {
+func (a *app) renderLeftSidebar(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	ui.Column(c).Width(388).Shrink(0).AlignItems(ui.Stretch).Background(t.Surface.Alpha(0.3)).Children(func() {
 		ui.Scroll(c.Key("left_scroll")).TrackScroll(&a.leftScroll).Grow(1).Padding(16).Gap(14).Children(func() {
-			a.renderSourceCard(c, t)
-			a.renderTargetCard(c, t)
-			a.renderNamingCard(c, t)
+			a.renderSourceCard(c, t, m)
+			a.renderTargetCard(c, t, m)
+			a.renderNamingCard(c, t, m)
 		})
 
 		ui.Divider(c)
-		a.renderBottomCTA(c, t)
+		a.renderBottomCTA(c, t, m)
 	})
 }
 
-func (a *app) renderSourceCard(c *ui.Context, t *ui.Theme) {
-	sectionCard(c, t, "1. 选择相册来源", func() {
+func (a *app) renderSourceCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	sectionCard(c, t, m.SourceSectionTitle(), func() {
 		prevTab := a.sourceTab
-		ui.Segmented(c.Key("src_tab"), &a.sourceTab, "本地目录", "USB 手机", "扫码快传").FillEqually().Label("相册来源")
+		ui.Segmented(c.Key("src_tab"), &a.sourceTab, m.SourceTabLocal(), m.SourceTabUSB(), m.SourceTabLAN()).FillEqually().Label(m.SourceTabLabel())
 		if a.sourceTab != prevTab {
 			switch a.sourceTab {
 			case 1:
@@ -189,16 +212,16 @@ func (a *app) renderSourceCard(c *ui.Context, t *ui.Theme) {
 
 		switch a.sourceTab {
 		case 0:
-			a.renderLocalSourceTab(c, t)
+			a.renderLocalSourceTab(c, t, m)
 		case 1:
-			a.renderUSBSourceTab(c, t)
+			a.renderUSBSourceTab(c, t, m)
 		case 2:
-			a.renderLANSourceTab(c, t)
+			a.renderLANSourceTab(c, t, m)
 		}
 	})
 }
 
-func (a *app) renderLocalSourceTab(c *ui.Context, t *ui.Theme) {
+func (a *app) renderLocalSourceTab(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	dropZone := ui.Column(c.Key("drop_zone")).Padding(14).Gap(6).Radius(8).Center().
 		Border(1, t.Border).BorderStyle(ui.BorderDashed).Background(t.Background.Alpha(0.6))
 	if dropZone.FileDragOver() {
@@ -209,50 +232,49 @@ func (a *app) renderLocalSourceTab(c *ui.Context, t *ui.Theme) {
 	}
 	dropZone.Children(func() {
 		ui.Icon(c, iconFolder).FontSize(22).TextColor(t.Accent)
-		ui.Text(c, "拖拽照片/视频或相册文件夹到此处").FontSize(12).Bold()
-		ui.Text(c, "支持 JPG / HEIC / PNG / RAW / MP4 / MOV 等格式").FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, m.LocalDropTitle()).FontSize(12).Bold()
+		ui.Text(c, m.LocalDropFormats()).FontSize(11).TextColor(t.TextMuted)
 	})
 
 	ui.Row(c).Gap(8).Children(func() {
-		ui.Button(c, "选择文件夹").Grow(1).Disabled(a.busy).OnClick(a.pickSourceDirectory)
-		ui.Button(c, "选择文件").Grow(1).Disabled(a.busy).OnClick(a.pickSourceFiles)
+		ui.Button(c, m.LocalPickFolder()).Grow(1).Disabled(a.busy).OnClick(a.pickSourceDirectory)
+		ui.Button(c, m.LocalPickFiles()).Grow(1).Disabled(a.busy).OnClick(a.pickSourceFiles)
 		if len(a.sourceItems) > 0 {
-			ui.Button(c, "清空").Disabled(a.busy).OnClick(a.clearItems)
+			ui.Button(c, m.LocalClear()).Disabled(a.busy).OnClick(a.clearItems)
 		}
 	})
 
 	if len(a.localRoots) > 0 {
 		ui.Column(c).Gap(4).Padding(8, 10).Radius(6).Background(t.Background).Border(1, t.Border).Children(func() {
-			ui.Textf(c, "已添加 %d 个来源路径：", len(a.localRoots)).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, m.LocalAddedRoots(len(a.localRoots))).FontSize(11).TextColor(t.TextMuted)
 			limit := min(len(a.localRoots), 3)
 			for i := 0; i < limit; i++ {
 				ui.Text(c, a.localRoots[i]).FontSize(11).SingleLine()
 			}
 			if len(a.localRoots) > 3 {
-				ui.Textf(c, "… 及其他 %d 个路径", len(a.localRoots)-3).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, m.LocalMoreRoots(len(a.localRoots)-3)).FontSize(11).TextColor(t.TextMuted)
 			}
 		})
 	}
 }
 
-func (a *app) renderUSBSourceTab(c *ui.Context, t *ui.Theme) {
+func (a *app) renderUSBSourceTab(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Row(c).Gap(8).Children(func() {
 		ui.Row(c).Gap(6).Grow(1).Children(func() {
 			ui.Icon(c, iconSmartphone).FontSize(15).TextColor(t.Accent)
 			if a.discoveringUSB {
-				ui.Text(c, "正在扫描 USB 设备…").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, m.UsbScanning()).FontSize(12).TextColor(t.TextMuted)
 			} else {
-				ui.Textf(c, "已发现 %d 台设备", len(a.usbDevices)).FontSize(12).Bold()
+				ui.Text(c, m.UsbFoundCount(len(a.usbDevices))).FontSize(12).Bold()
 			}
 		})
-		ui.Button(c, "刷新设备").Disabled(a.discoveringUSB || a.busy).OnClick(a.refreshUSBDevices)
+		ui.Button(c, m.UsbRefresh()).Disabled(a.discoveringUSB || a.busy).OnClick(a.refreshUSBDevices)
 	})
 
 	if len(a.usbDevices) == 0 {
 		ui.Column(c).Gap(6).Padding(10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
-			ui.Text(c, "暂未检测到连接的苹果或安卓手机").FontSize(12).Bold()
-			ui.Text(c, "• iPhone：插入 USB 数据线并在手机上点击「信任此电脑」\n• Android：连接 USB 选择「文件传输(MTP)」或开启「USB 调试」\n• 免数据线：也可点击上方「扫码快传」无线导入原图").
-				FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, m.UsbEmptyTitle()).FontSize(12).Bold()
+			ui.Text(c, m.UsbEmptyGuide()).FontSize(11).TextColor(t.TextMuted)
 		})
 	} else {
 		for _, dev := range a.usbDevices {
@@ -265,11 +287,11 @@ func (a *app) renderUSBSourceTab(c *ui.Context, t *ui.Theme) {
 				ui.Text(c, d.StatusHint).FontSize(11).TextColor(t.TextMuted)
 				ui.Row(c).Gap(8).Children(func() {
 					if d.Ready {
-						ui.PrimaryButton(c, "读取手机相册").Grow(1).Disabled(a.busy).OnClick(func() {
+						ui.PrimaryButton(c, m.UsbReadAlbum()).Grow(1).Disabled(a.busy).OnClick(func() {
 							a.scanUSBDevice(d)
 						})
 					} else {
-						ui.Button(c, "切换到扫码快传").Grow(1).OnClick(func() {
+						ui.Button(c, m.UsbSwitchToLAN()).Grow(1).OnClick(func() {
 							a.sourceTab = 2
 							a.ensureLANServer()
 						})
@@ -284,11 +306,11 @@ func (a *app) renderUSBSourceTab(c *ui.Context, t *ui.Theme) {
 	}
 }
 
-func (a *app) renderLANSourceTab(c *ui.Context, t *ui.Theme) {
+func (a *app) renderLANSourceTab(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	if a.lanServer == nil {
 		ui.Column(c).Gap(8).Center().Padding(12).Children(func() {
-			ui.Text(c, "通过同一局域网 Wi-Fi 扫码上传苹果/安卓相册原图").FontSize(12).TextColor(t.TextMuted)
-			ui.PrimaryButton(c, "启动局域网扫码服务").OnClick(a.ensureLANServer)
+			ui.Text(c, m.LanIntro()).FontSize(12).TextColor(t.TextMuted)
+			ui.PrimaryButton(c, m.LanStartServer()).OnClick(a.ensureLANServer)
 		})
 		return
 	}
@@ -296,7 +318,7 @@ func (a *app) renderLANSourceTab(c *ui.Context, t *ui.Theme) {
 	ips := a.lanServer.IPs()
 	if len(ips) > 1 {
 		curIP := a.lanServer.SelectedIP()
-		if ui.Select(c.Key("lan_ip_sel"), &curIP, ips).Label("本机网卡地址").Changed() {
+		if ui.Select(c.Key("lan_ip_sel"), &curIP, ips).Label(m.LanIPLabel()).Changed() {
 			a.lanServer.SetSelectedIP(curIP)
 			a.refreshQRBitmap()
 		}
@@ -306,69 +328,70 @@ func (a *app) renderLANSourceTab(c *ui.Context, t *ui.Theme) {
 		if a.qrBitmap != nil {
 			ui.Image(c, a.qrBitmap).Size(156, 156).Radius(6)
 		}
-		ui.Text(c, "使用 iPhone 相机或安卓浏览器扫码上传").FontSize(12).Bold()
+		ui.Text(c, m.LanScanPrompt()).FontSize(12).Bold()
 		urlStr := a.lanServer.URL()
 		ui.Text(c, urlStr).FontSize(11).TextColor(t.Accent).SingleLine()
 
 		ui.Row(c).Gap(8).Children(func() {
-			if ui.Button(c, "复制链接").Clicked() {
+			if ui.Button(c, m.LanCopyLink()).Clicked() {
+				toastMsg := m.LanCopiedToast()
 				c.WriteClipboardThen(urlStr, func(err error) {
 					if err == nil {
-						c.Toast("上传链接已复制到剪贴板")
+						c.Toast(toastMsg)
 					}
 				})
 			}
-			ui.Button(c, "刷新网卡").OnClick(func() {
+			ui.Button(c, m.LanRefreshIP()).OnClick(func() {
 				a.lanServer.RefreshIPs()
 				a.refreshQRBitmap()
 			})
-			ui.Button(c, "关闭服务").OnClick(a.stopLANServer)
+			ui.Button(c, m.LanStopServer()).OnClick(a.stopLANServer)
 		})
 	})
 
 	ui.Row(c).Gap(8).Children(func() {
-		ui.Text(c, "手机上传后立即自动整理归档").FontSize(12).Grow(1)
-		if ui.Switch(c.Key("auto_lan_sw"), &a.autoOrganizeLAN).Label("手机上传后立即自动整理归档").Changed() {
+		ui.Text(c, m.LanAutoOrganize()).FontSize(12).Grow(1)
+		if ui.Switch(c.Key("auto_lan_sw"), &a.autoOrganizeLAN).Label(m.LanAutoOrganize()).Changed() {
 			a.persistConfig()
 		}
 	})
 
 	if a.lanRecvCount > 0 {
-		ui.Textf(c, "本次已无线接收 %d 个文件（%s）", a.lanRecvCount, formatBytes(a.lanRecvBytes)).
+		ui.Text(c, m.LanReceivedStats(int(a.lanRecvCount), formatBytes(a.lanRecvBytes))).
 			FontSize(11).TextColor(t.Success)
 	}
 }
 
-func (a *app) renderTargetCard(c *ui.Context, t *ui.Theme) {
-	sectionCard(c, t, "2. 目标输出目录", func() {
+func (a *app) renderTargetCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	sectionCard(c, t, m.TargetSectionTitle(), func() {
 		ui.Row(c).Gap(8).Children(func() {
 			if ui.TextInput(c.Key("target_dir_input"), &a.cfg.TargetDir).
-				Placeholder("选择或输入整理后的相册保存根目录").
-				Label("目标目录").
+				Placeholder(m.TargetPlaceholder()).
+				Label(m.TargetInputLabel()).
 				Disabled(a.busy).
 				Grow(1).Changed() {
 				a.persistConfig()
 				a.rebuildPlanAsync()
 			}
-			ui.Button(c, "浏览…").Disabled(a.busy).OnClick(a.pickTargetDirectory)
+			ui.Button(c, m.TargetBrowse()).Disabled(a.busy).OnClick(a.pickTargetDirectory)
 		})
-		ui.Text(c, "将在该目录下自动创建「年目录 / 月目录」（如 2026/01、2026/11）").FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, m.TargetHint()).FontSize(11).TextColor(t.TextMuted)
 	})
 }
 
-func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme) {
-	sectionCard(c, t, "3. 文件命名格式与规则", func() {
-		ui.Text(c, "文件名称格式（按月目录内创建时间排序）：").FontSize(12).Bold()
+func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	sectionCard(c, t, m.NamingSectionTitle(), func() {
+		ui.Text(c, m.NamingFormatHeading()).FontSize(12).Bold()
 
 		prevFmt := a.formatIdx
 		ui.Column(c).Gap(6).Children(func() {
 			a.renderFormatOption(c, t, 0,
-				"年月日时分秒 + 序号",
-				"示例：2026/11/20261126094101001.jpg（同秒从 001 递增）",
+				m.NamingDateTimeTitle(),
+				m.NamingDateTimeDesc(),
 			)
 			a.renderFormatOption(c, t, 1,
-				"年月日 + 序号",
-				"示例：2026/11/20261126001.jpg（同日按时间从 001 递增）",
+				m.NamingDateTitle(),
+				m.NamingDateDesc(),
 			)
 		})
 		if a.formatIdx != prevFmt {
@@ -384,9 +407,9 @@ func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme) {
 		ui.Divider(c)
 
 		ui.Row(c).Gap(8).Children(func() {
-			ui.Text(c, "文件操作方式").FontSize(12).Grow(1)
+			ui.Text(c, m.NamingActionLabel()).FontSize(12).Grow(1)
 			prevAct := a.actionIdx
-			ui.Segmented(c.Key("act_seg"), &a.actionIdx, "复制保留原件", "移动源文件").Label("文件操作方式")
+			ui.Segmented(c.Key("act_seg"), &a.actionIdx, m.NamingActionCopy(), m.NamingActionMove()).Label(m.NamingActionLabel())
 			if a.actionIdx != prevAct {
 				if a.actionIdx == 1 {
 					a.cfg.Action = organizer.ActionMove
@@ -399,10 +422,10 @@ func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme) {
 
 		ui.Row(c).Gap(8).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, "跳过重复照片和视频").FontSize(12)
-				ui.Text(c, "对比目标月份目录 SHA-256，避免重复归档").FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c, m.NamingDedupTitle()).FontSize(12)
+				ui.Text(c, m.NamingDedupDesc()).FontSize(10.5).TextColor(t.TextMuted)
 			})
-			if ui.Switch(c.Key("dedup_sw"), &a.cfg.SkipDuplicates).Label("跳过重复照片和视频").Disabled(a.busy).Changed() {
+			if ui.Switch(c.Key("dedup_sw"), &a.cfg.SkipDuplicates).Label(m.NamingDedupTitle()).Disabled(a.busy).Changed() {
 				a.persistConfig()
 				a.rebuildPlanAsync()
 			}
@@ -410,10 +433,10 @@ func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme) {
 
 		ui.Row(c).Gap(8).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).Children(func() {
-				ui.Text(c, "苹果实况照片配对 (Live Photo)").FontSize(12)
-				ui.Text(c, "同组 HEIC 与 MOV 保持相同编号前缀").FontSize(10.5).TextColor(t.TextMuted)
+				ui.Text(c, m.NamingLiveTitle()).FontSize(12)
+				ui.Text(c, m.NamingLiveDesc()).FontSize(10.5).TextColor(t.TextMuted)
 			})
-			if ui.Switch(c.Key("live_sw"), &a.cfg.PairLivePhotos).Label("苹果实况照片配对").Disabled(a.busy).Changed() {
+			if ui.Switch(c.Key("live_sw"), &a.cfg.PairLivePhotos).Label(m.NamingLiveTitle()).Disabled(a.busy).Changed() {
 				a.persistConfig()
 				a.rebuildPlanAsync()
 			}
@@ -447,14 +470,14 @@ func (a *app) renderFormatOption(c *ui.Context, t *ui.Theme, idx int, title, sub
 	})
 }
 
-func (a *app) renderBottomCTA(c *ui.Context, t *ui.Theme) {
+func (a *app) renderBottomCTA(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Column(c).Padding(14, 16).Gap(8).Background(t.Surface.Alpha(0.5)).Children(func() {
 		if a.busy {
 			ui.Row(c).Gap(8).Children(func() {
 				ui.Spinner(c)
 				ui.Text(c, a.progress.Phase).FontSize(12).Bold().Grow(1).SingleLine()
 				if a.cancelJob != nil {
-					ui.Button(c, "取消任务").OnClick(func() {
+					ui.Button(c, m.CtaCancel()).OnClick(func() {
 						if a.cancelJob != nil {
 							a.cancelJob()
 						}
@@ -471,9 +494,9 @@ func (a *app) renderBottomCTA(c *ui.Context, t *ui.Theme) {
 			}
 		}
 
-		btnLabel := "开始按拍摄日期整理"
+		btnLabel := m.CtaStartIdle()
 		if pendingCount > 0 {
-			btnLabel = fmt.Sprintf("开始整理归档 (%d 个文件)", pendingCount)
+			btnLabel = m.CtaStartCount(pendingCount)
 		}
 		canStart := pendingCount > 0 && strings.TrimSpace(a.cfg.TargetDir) != "" && !a.rebuildingPlan
 		ui.PrimaryButton(c.Key("start_organize_btn"), btnLabel).
@@ -483,56 +506,56 @@ func (a *app) renderBottomCTA(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func (a *app) renderRightWorkspace(c *ui.Context, t *ui.Theme) {
+func (a *app) renderRightWorkspace(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Column(c).Grow(1).Padding(16, 20).Gap(12).AlignItems(ui.Stretch).Children(func() {
-		a.renderSummaryRow(c, t)
+		a.renderSummaryRow(c, t, m)
 
 		if a.busy {
 			a.renderProgressCard(c, t)
 		} else if a.statusBanner != "" {
-			a.renderStatusBanner(c, t)
+			a.renderStatusBanner(c, t, m)
 		}
 
-		a.renderTableToolbar(c, t)
+		a.renderTableToolbar(c, t, m)
 
 		if len(a.sourceItems) == 0 {
-			a.renderEmptyWorkspace(c, t)
+			a.renderEmptyWorkspace(c, t, m)
 		} else {
-			a.renderPlanTable(c, t)
+			a.renderPlanTable(c, t, m)
 		}
 	})
 }
 
-func (a *app) renderSummaryRow(c *ui.Context, t *ui.Theme) {
+func (a *app) renderSummaryRow(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Row(c).Gap(10).AlignItems(ui.Stretch).Children(func() {
-		statCard(c, t, "待处理媒体总数",
-			fmt.Sprintf("%d 项", a.summary.Total),
-			fmt.Sprintf("照片 %d · 视频 %d · 共 %s", a.summary.Photos, a.summary.Videos, formatBytes(a.summary.TotalBytes)),
+		statCard(c, t, m.SummaryTotalTitle(),
+			m.SummaryTotalValue(a.summary.Total),
+			m.SummaryTotalSub(a.summary.Photos, a.summary.Videos, formatBytes(a.summary.TotalBytes)),
 			t.Accent,
 		)
-		statCard(c, t, "目标 年/月 目录",
-			fmt.Sprintf("%d 个月份", a.summary.YearMonths),
-			fmt.Sprintf("实况照片配对 %d 组", a.summary.LivePairs),
+		statCard(c, t, m.SummaryMonthsTitle(),
+			m.SummaryMonthsValue(a.summary.YearMonths),
+			m.SummaryMonthsSub(a.summary.LivePairs),
 			t.Text,
 		)
-		statCard(c, t, "计划写入 / 重复跳过",
+		statCard(c, t, m.SummaryPlannedTitle(),
 			fmt.Sprintf("%d / %d", a.summary.Planned-a.summary.Completed, a.summary.Duplicates),
-			"基于 SHA-256 校验自动去重",
+			m.SummaryPlannedSub(),
 			t.Warning,
 		)
-		statCard(c, t, "已完成归档",
-			fmt.Sprintf("%d 项", a.summary.Completed),
-			 failureSummaryText(a.summary.Failed),
+		statCard(c, t, m.SummaryDoneTitle(),
+			m.SummaryDoneValue(a.summary.Completed),
+			failureSummaryText(m, a.summary.Failed),
 			t.Success,
 		)
 	})
 }
 
-func failureSummaryText(failed int) string {
+func failureSummaryText(m locales.Messages, failed int) string {
 	if failed > 0 {
-		return fmt.Sprintf("失败 %d 项（请检查权限或磁盘空间）", failed)
+		return m.SummaryDoneSubFailed(failed)
 	}
-	return "按拍摄时间精确排序命名"
+	return m.SummaryDoneSubOK()
 }
 
 func (a *app) renderProgressCard(c *ui.Context, t *ui.Theme) {
@@ -556,7 +579,7 @@ func (a *app) renderProgressCard(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func (a *app) renderStatusBanner(c *ui.Context, t *ui.Theme) {
+func (a *app) renderStatusBanner(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	accent := t.Success
 	if a.statusIsErr {
 		accent = t.Danger
@@ -564,18 +587,18 @@ func (a *app) renderStatusBanner(c *ui.Context, t *ui.Theme) {
 	ui.Row(c).Padding(9, 12).Gap(8).Radius(8).Background(accent.Alpha(0.1)).Border(1, accent.Alpha(0.35)).Children(func() {
 		ui.Icon(c, iconCheckCircle).FontSize(15).TextColor(accent)
 		ui.Text(c, a.statusBanner).FontSize(12).Grow(1)
-		if ui.Button(c, "关闭").Clicked() {
+		if ui.Button(c, m.BannerClose()).Clicked() {
 			a.statusBanner = ""
 		}
 	})
 }
 
-func (a *app) renderTableToolbar(c *ui.Context, t *ui.Theme) {
+func (a *app) renderTableToolbar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Row(c).Gap(10).Children(func() {
 		prevFilter := a.filterTab
 		ui.Segmented(c.Key("filter_seg"), &a.filterTab,
-			"全部", "照片", "视频", "实况配对", "重复跳过", "已完成",
-		).Label("筛选预览列表")
+			m.FilterAll(), m.FilterPhotos(), m.FilterVideos(), m.FilterLive(), m.FilterDuplicates(), m.FilterDone(),
+		).Label(m.FilterLabel())
 		if a.filterTab != prevFilter {
 			a.applyFilters()
 		}
@@ -583,15 +606,15 @@ func (a *app) renderTableToolbar(c *ui.Context, t *ui.Theme) {
 		ui.Spacer(c)
 
 		if ui.SearchField(c.Key("plan_search"), &a.searchQuery).
-			Placeholder("搜索原文件名 / 新文件名 / 时间来源…").
-			Label("搜索文件").
+			Placeholder(m.SearchPlaceholder()).
+			Label(m.SearchLabel()).
 			Width(240).Changed() {
 			a.applyFilters()
 		}
 	})
 }
 
-func (a *app) renderEmptyWorkspace(c *ui.Context, t *ui.Theme) {
+func (a *app) renderEmptyWorkspace(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	emptyZone := ui.Column(c.Key("empty_drop")).Grow(1).Center().Gap(12).Padding(32).
 		Radius(12).Border(1, t.Border).BorderStyle(ui.BorderDashed).Background(t.Surface.Alpha(0.25))
 	if emptyZone.FileDragOver() {
@@ -604,20 +627,18 @@ func (a *app) renderEmptyWorkspace(c *ui.Context, t *ui.Theme) {
 		ui.Box(c).Size(54, 54).Radius(16).Background(t.Accent.Alpha(0.12)).Center().Children(func() {
 			ui.Icon(c, iconSparkles).FontSize(26).TextColor(t.Accent)
 		})
-		ui.Text(c, "拖入相册文件夹，或连接 iPhone / Android 手机开始整理").FontSize(16).Bold()
+		ui.Text(c, m.EmptyTitle()).FontSize(16).Bold()
 		sampleNow := time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local)
-		ui.Textf(c,
-			"当前规则预览：<目标目录>/2026/11/%s.jpg",
-			organizer.FormatSample(a.cfg.Format, sampleNow, 1),
-		).FontSize(12.5).TextColor(t.TextMuted)
+		ui.Text(c, m.EmptyRulePreview(organizer.FormatSample(a.cfg.Format, sampleNow, 1))).
+			FontSize(12.5).TextColor(t.TextMuted)
 
 		ui.Row(c).Gap(10).Margin(6, 0, 0, 0).Children(func() {
-			ui.PrimaryButton(c, "选择本地相册目录").OnClick(a.pickSourceDirectory)
-			ui.Button(c, "检测 USB 手机").OnClick(func() {
+			ui.PrimaryButton(c, m.EmptyBtnLocal()).OnClick(a.pickSourceDirectory)
+			ui.Button(c, m.EmptyBtnUSB()).OnClick(func() {
 				a.sourceTab = 1
 				a.refreshUSBDevices()
 			})
-			ui.Button(c, "手机扫码无线传图").OnClick(func() {
+			ui.Button(c, m.EmptyBtnLAN()).OnClick(func() {
 				a.sourceTab = 2
 				a.ensureLANServer()
 			})
@@ -625,14 +646,14 @@ func (a *app) renderEmptyWorkspace(c *ui.Context, t *ui.Theme) {
 	})
 }
 
-func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme) {
+func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	cols := []ui.TableColumn{
-		{ID: "kind", Title: "类型", Width: 66, Fixed: true},
-		{ID: "orig", Title: "原文件名称", Width: 175},
-		{ID: "time", Title: "拍摄/创建时间", Width: 205},
-		{ID: "dest", Title: "整理后目标路径（年/月/新文件名）", Width: 0},
-		{ID: "size", Title: "大小", Width: 86, Align: ui.End},
-		{ID: "status", Title: "状态", Width: 86, Align: ui.Center},
+		{ID: "kind", Title: m.ColKind(), Width: 84, Fixed: true},
+		{ID: "orig", Title: m.ColOrig(), Width: 175},
+		{ID: "time", Title: m.ColTime(), Width: 215},
+		{ID: "dest", Title: m.ColDest(), Width: 0},
+		{ID: "size", Title: m.ColSize(), Width: 86, Align: ui.End},
+		{ID: "status", Title: m.ColStatus(), Width: 98, Align: ui.Center},
 	}
 
 	rows := a.filteredPlan
@@ -643,18 +664,18 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme) {
 		return i
 	}
 	a.tableState.Selected = &a.selectedRow
-	a.tableState.CellMenu = func(m *ui.Menu, row, _ int) {
+	a.tableState.CellMenu = func(menu *ui.Menu, row, _ int) {
 		if row < 0 || row >= len(rows) {
 			return
 		}
 		it := rows[row]
 		if it.Status == organizer.StatusDone && it.DestFullPath != "" {
-			if m.Item("在文件管理器中显示归档文件").Chosen() && a.win != nil {
+			if menu.Item(m.MenuRevealDest()).Chosen() && a.win != nil {
 				mygo.Shell.ShowItemInFolder(it.DestFullPath)
 			}
 		}
 		if it.Source.LocalPath != "" {
-			if m.Item("在文件管理器中显示原文件").Chosen() && a.win != nil {
+			if menu.Item(m.MenuRevealSrc()).Chosen() && a.win != nil {
 				mygo.Shell.ShowItemInFolder(it.Source.LocalPath)
 			}
 		}
@@ -676,19 +697,19 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme) {
 
 			switch col {
 			case 0:
-				label := "照片"
+				label := m.KindPhoto()
 				if it.PairedLive && it.Source.Kind == metadata.MediaVideo {
-					label = "实况视频"
+					label = m.KindLiveVideo()
 				} else if it.PairedLive {
-					label = "实况照片"
+					label = m.KindLivePhoto()
 				} else if it.Source.Kind == metadata.MediaVideo {
-					label = "视频"
+					label = m.KindVideo()
 				}
 				ui.Text(c, label).FontSize(11.5).TextColor(muted).SingleLine()
 			case 1:
 				ui.Text(c, it.Source.OrigName).FontSize(12).TextColor(normal).SingleLine()
 			case 2:
-				ts := fmt.Sprintf("%s (%s)", it.Source.CaptureTime.Format("2006-01-02 15:04:05"), it.Source.TimeSource)
+				ts := fmt.Sprintf("%s (%s)", it.Source.CaptureTime.Format("2006-01-02 15:04:05"), localizeTimeSource(m, it.Source.TimeSource))
 				ui.Text(c, ts).FontSize(11.5).TextColor(muted).SingleLine()
 			case 3:
 				ui.Text(c, it.DestRelPath).FontSize(12).Bold().TextColor(normal).SingleLine()
@@ -708,7 +729,7 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme) {
 						stColor = t.Accent
 					}
 				}
-				ui.Text(c, string(it.Status)).FontSize(11.5).Bold().TextColor(stColor).SingleLine()
+				ui.Text(c, localizeStatus(m, it.Status)).FontSize(11.5).Bold().TextColor(stColor).SingleLine()
 			}
 		}).Grow(1).KeepScrollbars(true)
 
@@ -721,6 +742,34 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme) {
 			}
 		}
 	})
+}
+
+func localizeStatus(m locales.Messages, st organizer.ItemStatus) string {
+	switch st {
+	case organizer.StatusDone:
+		return m.StatusDone()
+	case organizer.StatusDuplicate:
+		return m.StatusDuplicate()
+	case organizer.StatusFailed:
+		return m.StatusFailed()
+	default:
+		return m.StatusPending()
+	}
+}
+
+func localizeTimeSource(m locales.Messages, src string) string {
+	switch src {
+	case "文件名时间":
+		return m.TimeSourceFilename()
+	case "设备文件时间":
+		return m.TimeSourceDevice()
+	case "文件创建时间":
+		return m.TimeSourceCreated()
+	case "文件修改时间":
+		return m.TimeSourceModified()
+	default:
+		return src
+	}
 }
 
 func sectionCard(c *ui.Context, t *ui.Theme, title string, body func()) {
@@ -773,14 +822,28 @@ func main() {
 	})
 
 	mygo.App.WhenReady(func() {
+		if a.language != "" {
+			mygo.App.SetLocale(a.language)
+		} else if chosen := mygo.App.ChosenLocale(); chosen != "" {
+			a.language = chosen
+		}
+		a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 		a.win = mygo.NewWindow(mygo.WindowOptions{
-			Title:     "Lumio — 苹果与安卓手机相册整理工具",
+			Title:     a.msgs(nil).AppWindowTitle(),
 			Width:     1140,
 			Height:    750,
 			MinWidth:  900,
 			MinHeight: 600,
 			StateKey:  "lumio-main",
 			Content:   ui.View(a.view),
+		})
+		mygo.App.OnLocaleChanged(func(_ string) {
+			a.updateUI(func() {
+				a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
+				if a.win != nil {
+					a.win.SetTitle(a.msgs(nil).AppWindowTitle())
+				}
+			})
 		})
 	})
 

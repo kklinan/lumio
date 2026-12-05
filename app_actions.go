@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,12 +9,14 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"lumio/internal/devices"
 	"lumio/internal/lantransfer"
 	"lumio/internal/metadata"
 	"lumio/internal/organizer"
 	"lumio/internal/qrcode"
+	"lumio/locales"
 )
 
 func (a *app) updateUI(fn func()) {
@@ -24,6 +25,40 @@ func (a *app) updateUI(fn func()) {
 	} else {
 		fn()
 	}
+}
+
+func (a *app) activeLocale(c *ui.Context) string {
+	if a.language != "" {
+		return a.language
+	}
+	if c != nil {
+		if loc := c.Locale(); loc != "" {
+			return loc
+		}
+	}
+	return i18n.Locale()
+}
+
+func (a *app) msgs(c *ui.Context) locales.Messages {
+	return locales.In(a.activeLocale(c))
+}
+
+func (a *app) setLanguage(tag string) {
+	if tag != "" {
+		if norm := i18n.Normalize(tag); norm != "" {
+			tag = norm
+		}
+	}
+	if a.language == tag {
+		return
+	}
+	a.language = tag
+	a.persistConfig()
+	if a.win != nil {
+		mygo.App.SetLocale(tag)
+		a.win.SetTitle(a.msgs(nil).AppWindowTitle())
+	}
+	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 }
 
 func (a *app) persistConfig() {
@@ -35,6 +70,7 @@ func (a *app) persistConfig() {
 		PairLivePhotos:  a.cfg.PairLivePhotos,
 		AutoOrganizeLAN: a.autoOrganizeLAN,
 		ThemeMode:       a.themeMode,
+		Language:        a.language,
 	})
 }
 
@@ -104,7 +140,8 @@ func (a *app) applyFilters() {
 			}
 		}
 		if query != "" {
-			hay := strings.ToLower(it.Source.OrigName + " " + it.DestRelPath + " " + it.Source.TimeSource)
+			m := a.msgs(nil)
+			hay := strings.ToLower(it.Source.OrigName + " " + it.DestRelPath + " " + it.Source.TimeSource + " " + localizeTimeSource(m, it.Source.TimeSource))
 			if !strings.Contains(hay, query) {
 				continue
 			}
@@ -121,11 +158,12 @@ func (a *app) pickSourceDirectory() {
 	if a.busy {
 		return
 	}
+	m := a.msgs(nil)
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
-			Title:       "选择要整理的相册源文件夹",
-			ButtonLabel: "添加文件夹",
+			Title:       m.DialogPickSrcDirTitle(),
+			ButtonLabel: m.DialogPickSrcDirBtn(),
 			Directory:   true,
 			Multiple:    true,
 		})
@@ -140,15 +178,16 @@ func (a *app) pickSourceFiles() {
 	if a.busy {
 		return
 	}
+	m := a.msgs(nil)
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:      a.win,
-			Title:       "选择照片与视频文件",
-			ButtonLabel: "添加文件",
+			Title:       m.DialogPickSrcFilesTitle(),
+			ButtonLabel: m.DialogPickSrcFilesBtn(),
 			Multiple:    true,
 			Filters: []mygo.FileFilter{
 				{
-					Name:       "照片与视频",
+					Name:       m.DialogFilterMedia(),
 					MIMETypes:  []string{"image/*", "video/*"},
 					Extensions: []string{"jpg", "jpeg", "heic", "heif", "png", "webp", "dng", "cr2", "cr3", "nef", "arw", "mp4", "mov", "m4v", "3gp", "avi", "mkv"},
 				},
@@ -165,11 +204,12 @@ func (a *app) pickTargetDirectory() {
 	if a.busy {
 		return
 	}
+	m := a.msgs(nil)
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            a.win,
-			Title:             "选择整理后的目标目录（将在其下创建 年/月 目录）",
-			ButtonLabel:       "选择目标目录",
+			Title:             m.DialogPickTargetTitle(),
+			ButtonLabel:       m.DialogPickTargetBtn(),
 			DefaultPath:       a.cfg.TargetDir,
 			Directory:         true,
 			CreateDirectories: true,
@@ -205,7 +245,7 @@ func (a *app) addLocalPaths(paths []string) {
 			}
 		}
 		a.progress = organizer.ProgressEvent{
-			Phase:       "正在扫描文件夹中的照片与视频",
+			Phase:       a.msgs(nil).ProgressScanFolder(),
 			CurrentFile: filepath.Base(paths[0]),
 		}
 	})
@@ -220,14 +260,15 @@ func (a *app) addLocalPaths(paths []string) {
 		a.updateUI(func() {
 			a.busy = false
 			a.cancelJob = nil
+			m := a.msgs(nil)
 			if err != nil && !errors.IsCanceled(err) {
-				a.statusBanner = "扫描出错: " + err.Error()
+				a.statusBanner = m.BannerScanError(err.Error())
 				a.statusIsErr = true
 				return
 			}
 			added := a.mergeSourceItems(items)
 			a.statusIsErr = false
-			a.statusBanner = fmt.Sprintf("扫描完成：新增 %d 个媒体文件（当前共 %d 项）", added, len(a.sourceItems))
+			a.statusBanner = m.BannerScanDone(added, len(a.sourceItems))
 			a.rebuildPlanAsync()
 		})
 	}()
@@ -260,7 +301,7 @@ func (a *app) clearItems() {
 	a.filteredPlan = nil
 	a.summary = organizer.Summary{}
 	a.selectedRow = -1
-	a.statusBanner = "已清空待整理列表"
+	a.statusBanner = a.msgs(nil).BannerCleared()
 	a.statusIsErr = false
 }
 
@@ -269,21 +310,23 @@ func (a *app) refreshUSBDevices() {
 		return
 	}
 	a.discoveringUSB = true
-	a.usbDiagnostic = devices.DiagnosticSummary()
+	loc := a.activeLocale(nil)
+	a.usbDiagnostic = devices.DiagnosticSummaryIn(loc)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		devs := devices.Discover(ctx)
-		diag := devices.DiagnosticSummary()
+		diag := devices.DiagnosticSummaryIn(loc)
 		a.updateUI(func() {
 			a.discoveringUSB = false
 			a.usbDevices = devs
 			a.usbDiagnostic = diag
+			m := a.msgs(nil)
 			if len(devs) == 0 {
-				a.statusBanner = "未检测到已连接的手机或相机存储卷，请确认 USB 数据线连接并开启文件传输/信任此电脑，或使用「扫码无线传图」"
+				a.statusBanner = m.BannerUSBNone()
 				a.statusIsErr = false
 			} else {
-				a.statusBanner = fmt.Sprintf("检测到 %d 台连接设备", len(devs))
+				a.statusBanner = m.BannerUSBFound(len(devs))
 				a.statusIsErr = false
 			}
 		})
@@ -300,7 +343,7 @@ func (a *app) scanUSBDevice(dev devices.Device) {
 	a.statusIsErr = false
 	a.statusBanner = ""
 	a.progress = organizer.ProgressEvent{
-		Phase:       "正在连接手机并读取相册元数据",
+		Phase:       a.msgs(nil).ProgressConnectPhone(),
 		CurrentFile: dev.Name,
 	}
 
@@ -315,12 +358,13 @@ func (a *app) scanUSBDevice(dev devices.Device) {
 		a.updateUI(func() {
 			a.busy = false
 			a.cancelJob = nil
+			m := a.msgs(nil)
 			if stageDir != "" {
 				a.stagingDirs = append(a.stagingDirs, stageDir)
 			}
 			if err != nil {
 				if errors.IsCanceled(err) {
-					a.statusBanner = "已取消读取手机相册"
+					a.statusBanner = m.BannerUSBCanceled()
 					a.statusIsErr = false
 				} else {
 					a.statusBanner = err.Error()
@@ -329,13 +373,13 @@ func (a *app) scanUSBDevice(dev devices.Device) {
 				return
 			}
 			if len(items) == 0 {
-				a.statusBanner = fmt.Sprintf("在 %s 中未发现可导入的照片或视频", dev.Name)
+				a.statusBanner = m.BannerUSBEmpty(dev.Name)
 				a.statusIsErr = false
 				return
 			}
 			added := a.mergeSourceItems(items)
 			a.statusIsErr = false
-			a.statusBanner = fmt.Sprintf("已从 %s 读取 %d 个相册文件，并提取真实拍摄日期", dev.Name, added)
+			a.statusBanner = m.BannerUSBDone(dev.Name, added)
 			a.rebuildPlanAsync()
 		})
 	}()
@@ -352,7 +396,7 @@ func (a *app) ensureLANServer() {
 			a.mergeSourceItems([]organizer.SourceItem{item})
 			a.lanRecvCount, a.lanRecvBytes = a.lanServer.Stats()
 			a.statusIsErr = false
-			a.statusBanner = fmt.Sprintf("收到手机无线上传: %s (%s)", item.OrigName, item.CaptureTime.Format("2006-01-02 15:04:05"))
+			a.statusBanner = a.msgs(nil).BannerLANReceived(item.OrigName, item.CaptureTime.Format("2006-01-02 15:04:05"))
 			if a.autoOrganizeLAN && !a.busy && strings.TrimSpace(a.cfg.TargetDir) != "" {
 				a.rebuildPlanSync()
 				a.startOrganize()
@@ -362,7 +406,7 @@ func (a *app) ensureLANServer() {
 		})
 	})
 	if err != nil {
-		a.statusBanner = "启动局域网传图服务失败: " + err.Error()
+		a.statusBanner = a.msgs(nil).BannerLANStartError(err.Error())
 		a.statusIsErr = true
 		return
 	}
@@ -404,8 +448,9 @@ func (a *app) startOrganize() {
 	if a.busy || len(a.planItems) == 0 {
 		return
 	}
+	m := a.msgs(nil)
 	if strings.TrimSpace(a.cfg.TargetDir) == "" {
-		a.statusBanner = "请先选择目标输出目录"
+		a.statusBanner = m.BannerNoTargetDir()
 		a.statusIsErr = true
 		return
 	}
@@ -421,7 +466,7 @@ func (a *app) startOrganize() {
 	if pending == 0 {
 		a.planItems = planSnapshot
 		a.applyFilters()
-		a.statusBanner = "所有文件均已整理或为重复文件，无需重复写入"
+		a.statusBanner = m.BannerAllUpToDate()
 		a.statusIsErr = false
 		return
 	}
@@ -432,7 +477,7 @@ func (a *app) startOrganize() {
 	a.persistConfig()
 	cfgCopy := a.cfg
 	a.progress = organizer.ProgressEvent{
-		Phase: "正在创建 年/月 目录并写入文件",
+		Phase: m.ProgressPrepareDirs(),
 		Total: pending,
 	}
 
@@ -468,23 +513,23 @@ func (a *app) startOrganize() {
 			}
 			a.sourceItems = remaining
 
+			mDone := a.msgs(nil)
 			if err != nil {
 				if errors.IsCanceled(err) {
-					a.statusBanner = fmt.Sprintf("已中止整理（已完成 %d 项）", postSum.Completed)
+					a.statusBanner = mDone.BannerOrganizeCanceled(postSum.Completed)
 					a.statusIsErr = false
 				} else {
-					a.statusBanner = "整理出错: " + err.Error()
+					a.statusBanner = mDone.BannerOrganizeError(err.Error())
 					a.statusIsErr = true
 				}
 				return
 			}
 			a.statusIsErr = postSum.Failed > 0
-			a.statusBanner = fmt.Sprintf(
-				"整理完成！成功归档 %d 个文件至 %d 个年月目录（跳过重复 %d 项，耗时 %s）",
+			a.statusBanner = mDone.BannerOrganizeDone(
 				postSum.Completed,
 				postSum.YearMonths,
 				postSum.Duplicates,
-				postSum.Elapsed.Round(10*time.Millisecond),
+				postSum.Elapsed.Round(10*time.Millisecond).String(),
 			)
 		})
 	}()

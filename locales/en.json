@@ -1,0 +1,408 @@
+{
+  "@@locale": "en",
+  "appWindowTitle": "Lumio — Apple & Android Photo Organizer",
+  "topTitle": "Lumio Photo Organizer",
+  "topSubtitle": "Archive by capture date into YYYY/MM folders · Auto-sort & rename",
+  "topOpenTarget": "Open Folder",
+  "topThemeLabel": "Appearance Theme",
+  "topThemeAuto": "Auto",
+  "topThemeLight": "Light",
+  "topThemeDark": "Dark",
+  "langSelectorLabel": "Language",
+  "langAuto": "System",
+
+  "sourceSectionTitle": "1. Choose Photo Source",
+  "sourceTabLabel": "Photo Source",
+  "sourceTabLocal": "Local",
+  "sourceTabUSB": "USB Phone",
+  "sourceTabLAN": "QR Transfer",
+  "localDropTitle": "Drop photos, videos, or album folders here",
+  "localDropFormats": "Supports JPG / HEIC / PNG / RAW / MP4 / MOV & more",
+  "localPickFolder": "Choose Folder",
+  "localPickFiles": "Choose Files",
+  "localClear": "Clear",
+  "localAddedRoots": "{count, plural, one {Added # source path:} other {Added # source paths:}}",
+  "@localAddedRoots": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "localMoreRoots": "{count, plural, one {… and # more path} other {… and # more paths}}",
+  "@localMoreRoots": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "usbScanning": "Scanning USB devices…",
+  "usbFoundCount": "{count, plural, =0 {No devices found} one {# device found} other {# devices found}}",
+  "@usbFoundCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "usbRefresh": "Refresh",
+  "usbEmptyTitle": "No connected Apple or Android phone detected",
+  "usbEmptyGuide": "• iPhone: Connect via USB and tap \"Trust This Computer\"\n• Android: Connect via USB and select \"File Transfer (MTP)\" or enable \"USB Debugging\"\n• Wireless: Switch to \"QR Transfer\" above to import originals over Wi-Fi",
+  "usbReadAlbum": "Read Phone Album",
+  "usbSwitchToLAN": "Switch to QR Transfer",
+
+  "lanIntro": "Scan QR code on the same Wi-Fi to upload original Apple & Android photos",
+  "lanStartServer": "Start LAN QR Service",
+  "lanIPLabel": "Network Interface",
+  "lanScanPrompt": "Scan with iPhone Camera or Android browser to upload",
+  "lanCopyLink": "Copy Link",
+  "lanCopiedToast": "Upload link copied to clipboard",
+  "lanRefreshIP": "Refresh IP",
+  "lanStopServer": "Stop Service",
+  "lanAutoOrganize": "Auto-organize immediately after phone upload",
+  "lanReceivedStats": "{count, plural, one {Received # file wirelessly ({size})} other {Received # files wirelessly ({size})}}",
+  "@lanReceivedStats": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+
+  "targetSectionTitle": "2. Target Output Directory",
+  "targetPlaceholder": "Choose or enter destination album root folder",
+  "targetInputLabel": "Target Directory",
+  "targetBrowse": "Browse…",
+  "targetHint": "Automatically creates YYYY / MM subfolders (e.g. 2026/01, 2026/11)",
+
+  "namingSectionTitle": "3. Naming Format & Rules",
+  "namingFormatHeading": "Filename format (sorted by capture time per month):",
+  "namingDateTimeTitle": "YYYYMMDDHHmmss + Seq",
+  "namingDateTimeDesc": "Example: 2026/11/20261126094101001.jpg (increments from 001 per second)",
+  "namingDateTitle": "YYYYMMDD + Seq",
+  "namingDateDesc": "Example: 2026/11/20261126001.jpg (increments from 001 per day)",
+  "namingActionLabel": "File Action",
+  "namingActionCopy": "Copy Originals",
+  "namingActionMove": "Move Files",
+  "namingDedupTitle": "Skip duplicate photos & videos",
+  "namingDedupDesc": "Compare SHA-256 against target month folder to avoid duplicates",
+  "namingLiveTitle": "Pair Apple Live Photos",
+  "namingLiveDesc": "Keep matching numeric prefix for paired HEIC and MOV files",
+
+  "ctaCancel": "Cancel",
+  "ctaStartIdle": "Organize by Capture Date",
+  "ctaStartCount": "{count, plural, one {Start Organizing (# file)} other {Start Organizing (# files)}}",
+  "@ctaStartCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "summaryTotalTitle": "Total Media Items",
+  "summaryTotalValue": "{count, plural, one {# item} other {# items}}",
+  "@summaryTotalValue": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "summaryTotalSub": "Photos {photos} · Videos {videos} · {size}",
+  "@summaryTotalSub": {
+    "placeholders": {
+      "photos": { "type": "int" },
+      "videos": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "summaryMonthsTitle": "Target YYYY/MM Folders",
+  "summaryMonthsValue": "{count, plural, one {# month} other {# months}}",
+  "@summaryMonthsValue": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "summaryMonthsSub": "{count, plural, one {# Live Photo pair} other {# Live Photo pairs}}",
+  "@summaryMonthsSub": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "summaryPlannedTitle": "Planned / Duplicates",
+  "summaryPlannedSub": "Auto deduplication via SHA-256",
+  "summaryDoneTitle": "Archived",
+  "summaryDoneValue": "{count, plural, one {# item} other {# items}}",
+  "@summaryDoneValue": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "summaryDoneSubOK": "Sorted accurately by capture time",
+  "summaryDoneSubFailed": "{count, plural, one {# failed (check permissions or disk space)} other {# failed (check permissions or disk space)}}",
+  "@summaryDoneSubFailed": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "bannerClose": "Dismiss",
+  "filterLabel": "Filter preview list",
+  "filterAll": "All",
+  "filterPhotos": "Photos",
+  "filterVideos": "Videos",
+  "filterLive": "Live Pairs",
+  "filterDuplicates": "Duplicates",
+  "filterDone": "Done",
+  "searchPlaceholder": "Search filename / target path / time source…",
+  "searchLabel": "Search files",
+
+  "emptyTitle": "Drop an album folder or connect an iPhone / Android phone to start",
+  "emptyRulePreview": "Rule preview: <Target>/2026/11/{sample}.jpg",
+  "@emptyRulePreview": {
+    "placeholders": {
+      "sample": { "type": "String" }
+    }
+  },
+  "emptyBtnLocal": "Choose Local Album Folder",
+  "emptyBtnUSB": "Detect USB Phone",
+  "emptyBtnLAN": "QR Wireless Transfer",
+
+  "colKind": "Type",
+  "colOrig": "Original Name",
+  "colTime": "Capture / Created Time",
+  "colDest": "Target Path (YYYY/MM/Filename)",
+  "colSize": "Size",
+  "colStatus": "Status",
+  "menuRevealDest": "Reveal Archived File",
+  "menuRevealSrc": "Reveal Original File",
+  "kindPhoto": "Photo",
+  "kindVideo": "Video",
+  "kindLivePhoto": "Live Photo",
+  "kindLiveVideo": "Live Video",
+  "statusPending": "Pending",
+  "statusDone": "Done",
+  "statusDuplicate": "Duplicate",
+  "statusFailed": "Failed",
+
+  "timeSourceFilename": "Filename Date",
+  "timeSourceDevice": "Device Time",
+  "timeSourceCreated": "Created Time",
+  "timeSourceModified": "Modified Time",
+
+  "dialogPickSrcDirTitle": "Choose source album folders",
+  "dialogPickSrcDirBtn": "Add Folder",
+  "dialogPickSrcFilesTitle": "Choose photo & video files",
+  "dialogPickSrcFilesBtn": "Add Files",
+  "dialogFilterMedia": "Photos & Videos",
+  "dialogPickTargetTitle": "Choose target output directory (YYYY/MM folders will be created inside)",
+  "dialogPickTargetBtn": "Select Folder",
+
+  "progressScanFolder": "Scanning folders for photos & videos",
+  "progressScanMetadata": "Scanning files and reading capture times",
+  "progressConnectPhone": "Connecting to phone and reading album metadata",
+  "progressReadPhoneList": "Reading phone album file list",
+  "progressPullPhone": "Reading album files from {device} ({current}/{total})",
+  "@progressPullPhone": {
+    "placeholders": {
+      "device": { "type": "String" },
+      "current": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "progressPrepareDirs": "Creating YYYY/MM folders and writing files",
+  "progressWritingFiles": "Organizing and writing album files",
+  "progressDone": "Organization complete",
+
+  "bannerScanError": "Scan failed: {err}",
+  "@bannerScanError": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "bannerScanDone": "Scan complete: added {added} media files ({total} total)",
+  "@bannerScanDone": {
+    "placeholders": {
+      "added": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "bannerCleared": "Cleared pending list",
+  "bannerUSBNone": "No connected phone or camera volume detected. Check USB connection and enable File Transfer / Trust This Computer, or use QR Transfer.",
+  "bannerUSBFound": "{count, plural, one {Detected # connected device} other {Detected # connected devices}}",
+  "@bannerUSBFound": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "bannerUSBCanceled": "Canceled reading phone album",
+  "bannerUSBEmpty": "No importable photos or videos found on {device}",
+  "@bannerUSBEmpty": {
+    "placeholders": {
+      "device": { "type": "String" }
+    }
+  },
+  "bannerUSBDone": "Read {count} album files from {device} with capture dates",
+  "@bannerUSBDone": {
+    "placeholders": {
+      "device": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "bannerLANReceived": "Received wireless upload: {name} ({time})",
+  "@bannerLANReceived": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "time": { "type": "String" }
+    }
+  },
+  "bannerLANStartError": "Failed to start LAN transfer server: {err}",
+  "@bannerLANStartError": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "bannerNoTargetDir": "Please choose a target output directory first",
+  "bannerAllUpToDate": "All files are already organized or duplicates; nothing to write",
+  "bannerOrganizeCanceled": "Organization canceled ({completed} completed)",
+  "@bannerOrganizeCanceled": {
+    "placeholders": {
+      "completed": { "type": "int" }
+    }
+  },
+  "bannerOrganizeError": "Organization failed: {err}",
+  "@bannerOrganizeError": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "bannerOrganizeDone": "Done! Archived {completed} files into {months} month folders ({duplicates} duplicates skipped, {elapsed})",
+  "@bannerOrganizeDone": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "months": { "type": "int" },
+      "duplicates": { "type": "int" },
+      "elapsed": { "type": "String" }
+    }
+  },
+
+  "diagADBReady": "Android ADB: Ready",
+  "diagADBMissing": "Android ADB: Not found (install Android Platform Tools or use QR Transfer)",
+  "diagWPDReady": "Windows MTP/iPhone Portable Devices: Built-in",
+  "diagAFCReady": "iOS AFC (afcclient): Ready",
+  "diagAFCMissing": "iOS USB Direct: Run `brew install libimobiledevice`, or use QR Transfer",
+
+  "devHintAFCReady": "Connected (USB AFC original read ready)",
+  "devHintUSBMuxMac": "USB detected; install libimobiledevice for direct read, or switch to QR Transfer",
+  "devHintUSBMuxWin": "iPhone USB detected; tap \"Allow\" on your phone and refresh",
+  "devHintMounted": "Mounted album volume ({path})",
+  "@devHintMounted": {
+    "placeholders": {
+      "path": { "type": "String" }
+    }
+  },
+  "devHintADBReady": "Connected (USB debugging ready)",
+  "devHintADBUnauth": "Tap \"Allow USB debugging\" on your phone screen",
+  "devHintADBState": "Device state: {state}",
+  "@devHintADBState": {
+    "placeholders": {
+      "state": { "type": "String" }
+    }
+  },
+  "devHintWPDReady": "Connected via Windows Portable Device (MTP/PTP)",
+  "devNameMountedMac": "{name} (Storage Volume DCIM)",
+  "@devNameMountedMac": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "devNameMountedWin": "Removable Drive ({drive}:) DCIM",
+  "@devNameMountedWin": {
+    "placeholders": {
+      "drive": { "type": "String" }
+    }
+  },
+  "devNameAndroid": "Android Phone ({serial})",
+  "@devNameAndroid": {
+    "placeholders": {
+      "serial": { "type": "String" }
+    }
+  },
+
+  "errNoTargetDir": "Target output directory not selected",
+  "errSizeMismatch": "Written byte count mismatch ({written} != {expected})",
+  "@errSizeMismatch": {
+    "placeholders": {
+      "written": { "type": "String" },
+      "expected": { "type": "String" }
+    }
+  },
+  "errUnsupportedProtocol": "Unsupported device transport: {transport}",
+  "@errUnsupportedProtocol": {
+    "placeholders": {
+      "transport": { "type": "String" }
+    }
+  },
+  "errCreateStageDir": "Failed to create temporary staging directory: {err}",
+  "@errCreateStageDir": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "errAFCNotInstalled": "libimobiledevice (afcclient) is not installed. Run `brew install libimobiledevice` on macOS, or use QR Wireless Transfer.",
+  "errAFCReadDCIM": "Cannot read iPhone album (/DCIM). Tap \"Trust This Computer\" and unlock your phone: {err}",
+  "@errAFCReadDCIM": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "errAFCNotFound": "afcclient tool not found",
+  "errAFCPull": "Failed to read iPhone file ({name}): {out}",
+  "@errAFCPull": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "out": { "type": "String" }
+    }
+  },
+  "errADBNotFound": "adb tool not found",
+  "errADBList": "Failed to read Android album list: {err}",
+  "@errADBList": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "errADBPull": "adb pull failed ({name}): {out}",
+  "@errADBPull": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "out": { "type": "String" }
+    }
+  },
+  "errWPDList": "Cannot read phone MTP storage. Unlock your phone and enable File Transfer / Allow Photo Access.",
+  "errWPDCopy": "Windows MTP copy failed: {out}",
+  "@errWPDCopy": {
+    "placeholders": {
+      "out": { "type": "String" }
+    }
+  },
+
+  "mobileTitle": "Lumio Mobile Original Transfer",
+  "mobileBadge": "LAN Direct · Zero Cellular Data",
+  "mobileHeading": "Lumio Phone Album Import",
+  "mobileSubtitle": "Select photos and videos from your phone to send uncompressed originals to your computer and auto-organize by capture date.",
+  "mobilePickBtn": "Choose Photos & Videos (Multi-select)",
+  "mobilePreparing": "Preparing upload…",
+  "mobileTip": "Tip: On iPhone, tap \"Options\" at the bottom of the photo picker and confirm format is \"Current\" to keep original HEIC, EXIF dates, and Live Photos.",
+  "mobileSending": "Sending",
+  "mobileSkipped": "Skipped",
+  "mobileFailed": "Failed",
+  "mobileDoneSent": "All transfers complete! Sent",
+  "mobileDoneUnit": "files",
+  "mobileDoneSkippedPrefix": "skipped",
+  "mobileErrMissingName": "Missing filename",
+  "mobileErrUnsupported": "Unsupported file format: {name}",
+  "@mobileErrUnsupported": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "mobileErrInterrupted": "Upload interrupted or empty file",
+  "mobileSourcePrefix": "[Wireless Upload] {name}",
+  "@mobileSourcePrefix": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  }
+}

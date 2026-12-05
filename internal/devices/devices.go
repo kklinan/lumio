@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"lumio/internal/metadata"
 	"lumio/internal/organizer"
+	"lumio/locales"
 )
 
 // Platform identifies whether a connected mobile device is iOS, Android, or Mounted Storage.
@@ -100,12 +102,12 @@ func Discover(ctx context.Context) []Device {
 				Transport:  TransportAFC,
 				ToolPath:   afcPath,
 				Ready:      true,
-				StatusHint: "已连接 (USB AFC 原图直读就绪)",
+				StatusHint: locales.DevHintAFCReady(),
 			})
 		} else {
-			hint := "已检测到 USB 连接；安装 libimobiledevice 可直读，或切换到「扫码无线传图」免驱动导原图"
+			hint := locales.DevHintUSBMuxMac()
 			if runtime.GOOS == "windows" {
-				hint = "已检测到 iPhone USB 连接；请在手机上点击「允许访问照片」后刷新"
+				hint = locales.DevHintUSBMuxWin()
 			}
 			all = append(all, Device{
 				ID:         "usbmux:" + md.SerialNumber,
@@ -148,13 +150,13 @@ func detectMountedDCIMVolumes() []Device {
 			if info, err := os.Stat(dcim); err == nil && info.IsDir() {
 				out = append(out, Device{
 					ID:         "mount:" + volPath,
-					Name:       e.Name() + " (存储卷 DCIM)",
+					Name:       locales.DevNameMountedMac(e.Name()),
 					Serial:     volPath,
 					Platform:   PlatformMounted,
 					Transport:  TransportMounted,
 					MountRoot:  dcim,
 					Ready:      true,
-					StatusHint: "已挂载相册卷 (" + dcim + ")",
+					StatusHint: locales.DevHintMounted(dcim),
 				})
 			}
 		}
@@ -166,13 +168,13 @@ func detectMountedDCIMVolumes() []Device {
 			if info, err := os.Stat(dcim); err == nil && info.IsDir() {
 				out = append(out, Device{
 					ID:         "mount:" + drive,
-					Name:       fmt.Sprintf("移动存储盘 (%c:) DCIM", ch),
+					Name:       locales.DevNameMountedWin(string(ch)),
 					Serial:     drive,
 					Platform:   PlatformMounted,
 					Transport:  TransportMounted,
 					MountRoot:  dcim,
 					Ready:      true,
-					StatusHint: "已挂载移动相册目录 (" + dcim + ")",
+					StatusHint: locales.DevHintMounted(dcim),
 				})
 			}
 		}
@@ -202,7 +204,7 @@ func ScanAndStage(
 
 	if onProgress != nil {
 		onProgress(organizer.ProgressEvent{
-			Phase:       "正在读取手机相册文件列表",
+			Phase:       locales.ProgressReadPhoneList(),
 			CurrentFile: dev.Name,
 		})
 	}
@@ -217,7 +219,7 @@ func ScanAndStage(
 	case TransportWPD:
 		remoteFiles, err = listWPDMedia(ctx, dev)
 	default:
-		return nil, "", fmt.Errorf("不支持的设备传输协议: %s", dev.Transport)
+		return nil, "", fmt.Errorf("%s", locales.ErrUnsupportedProtocol(string(dev.Transport)))
 	}
 	if err != nil {
 		return nil, "", err
@@ -231,7 +233,7 @@ func ScanAndStage(
 	}
 	stageDir := filepath.Join(stagingBaseDir, fmt.Sprintf(".lumio-usb-stage-%d", time.Now().UnixNano()))
 	if err := os.MkdirAll(stageDir, 0o755); err != nil {
-		return nil, "", fmt.Errorf("无法创建临时缓存目录: %w", err)
+		return nil, "", fmt.Errorf("%s", locales.ErrCreateStageDir(err.Error()))
 	}
 
 	var bytesTotal int64
@@ -250,7 +252,7 @@ func ScanAndStage(
 		}
 		if onProgress != nil {
 			onProgress(organizer.ProgressEvent{
-				Phase:       fmt.Sprintf("正在从 %s 读取相册文件 (%d/%d)", dev.Name, i+1, total),
+				Phase:       locales.ProgressPullPhone(dev.Name, i+1, total),
 				Current:     i + 1,
 				Total:       total,
 				CurrentFile: rf.Name,
@@ -316,19 +318,29 @@ func ScanAndStage(
 
 // DiagnosticSummary returns a concise human-readable summary of available USB helper tools on this OS.
 func DiagnosticSummary() string {
+	return DiagnosticSummaryIn("")
+}
+
+// DiagnosticSummaryIn returns the diagnostic summary localized for the given BCP 47 tag
+// (or the active app locale when empty).
+func DiagnosticSummaryIn(locale string) string {
+	if locale == "" {
+		locale = i18n.Locale()
+	}
+	m := locales.In(locale)
 	var parts []string
 	if findADBPath() != "" {
-		parts = append(parts, "Android ADB: 已就绪")
+		parts = append(parts, m.DiagADBReady())
 	} else {
-		parts = append(parts, "Android ADB: 未检测到 (可安装 Android Platform Tools 或使用扫码传图)")
+		parts = append(parts, m.DiagADBMissing())
 	}
 	if runtime.GOOS == "windows" {
-		parts = append(parts, "Windows MTP/iPhone 便携设备直读: 已内置")
+		parts = append(parts, m.DiagWPDReady())
 	} else {
 		if findAFCClientPath() != "" {
-			parts = append(parts, "iOS AFC (afcclient): 已就绪")
+			parts = append(parts, m.DiagAFCReady())
 		} else {
-			parts = append(parts, "iOS USB 直读: 可运行 brew install libimobiledevice 启用，或直接扫码无线传原图")
+			parts = append(parts, m.DiagAFCMissing())
 		}
 	}
 	return strings.Join(parts, "  ·  ")

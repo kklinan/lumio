@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"lumio/internal/metadata"
+	"lumio/locales"
 )
 
 func findAFCClientPath() string {
@@ -77,12 +78,12 @@ func listAFCMedia(ctx context.Context, dev Device) ([]RemoteFile, error) {
 		afc = findAFCClientPath()
 	}
 	if afc == "" {
-		return nil, fmt.Errorf("未安装 libimobiledevice (afcclient)，在 macOS 上可通过 `brew install libimobiledevice` 安装，或直接使用「局域网扫码上传」传输原图与实况照片")
+		return nil, fmt.Errorf("%s", locales.ErrAFCNotInstalled())
 	}
 
 	subdirs, err := afcReadDir(ctx, afc, dev.Serial, "/DCIM")
 	if err != nil {
-		return nil, fmt.Errorf("无法读取 iPhone 相册 (/DCIM)，请确认已在手机上点击「信任此电脑」并解锁屏幕: %w", err)
+		return nil, fmt.Errorf("%s", locales.ErrAFCReadDCIM(err.Error()))
 	}
 
 	var files []RemoteFile
@@ -200,12 +201,12 @@ func pullAFCFile(ctx context.Context, dev Device, remotePath, localDest string) 
 		afc = findAFCClientPath()
 	}
 	if afc == "" {
-		return fmt.Errorf("未找到 afcclient 工具")
+		return fmt.Errorf("%s", locales.ErrAFCNotFound())
 	}
 	cmd := exec.CommandContext(ctx, afc, "-u", dev.Serial, "get", remotePath, localDest)
 	hideCmdWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("读取 iPhone 文件失败 (%s): %s", path.Base(remotePath), strings.TrimSpace(string(out)))
+		return fmt.Errorf("%s", locales.ErrAFCPull(path.Base(remotePath), strings.TrimSpace(string(out))))
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lumio/internal/metadata"
+	"lumio/locales"
 )
 
 func findADBPath() string {
@@ -108,17 +109,17 @@ func detectADBDevices(ctx context.Context) []Device {
 			} else if model != "" {
 				dev.Name = model
 			} else {
-				dev.Name = "Android 手机 (" + serial + ")"
+				dev.Name = locales.DevNameAndroid(serial)
 			}
-			dev.StatusHint = "已连接 (USB 调试就绪)"
+			dev.StatusHint = locales.DevHintADBReady()
 		case "unauthorized":
 			dev.Ready = false
-			dev.Name = "Android 手机 (" + serial + ")"
-			dev.StatusHint = "请在手机屏幕上点击「允许 USB 调试」授权"
+			dev.Name = locales.DevNameAndroid(serial)
+			dev.StatusHint = locales.DevHintADBUnauth()
 		default:
 			dev.Ready = false
-			dev.Name = "Android 手机 (" + serial + ")"
-			dev.StatusHint = "设备状态: " + state
+			dev.Name = locales.DevNameAndroid(serial)
+			dev.StatusHint = locales.DevHintADBState(state)
 		}
 		list = append(list, dev)
 	}
@@ -143,7 +144,7 @@ func listADBMedia(ctx context.Context, dev Device) ([]RemoteFile, error) {
 		adb = findADBPath()
 	}
 	if adb == "" {
-		return nil, fmt.Errorf("未找到 adb 工具")
+		return nil, fmt.Errorf("%s", locales.ErrADBNotFound())
 	}
 
 	// Query path, byte size, and mtime epoch across common Android gallery directories.
@@ -152,7 +153,7 @@ func listADBMedia(ctx context.Context, dev Device) ([]RemoteFile, error) {
 	hideCmdWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil && len(out) == 0 {
-		return nil, fmt.Errorf("读取安卓相册列表失败: %w", err)
+		return nil, fmt.Errorf("%s", locales.ErrADBList(err.Error()))
 	}
 
 	var paths []string
@@ -248,12 +249,12 @@ func pullADBFile(ctx context.Context, dev Device, remotePath, localDest string) 
 		adb = findADBPath()
 	}
 	if adb == "" {
-		return fmt.Errorf("未找到 adb 工具")
+		return fmt.Errorf("%s", locales.ErrADBNotFound())
 	}
 	cmd := exec.CommandContext(ctx, adb, "-s", dev.Serial, "pull", remotePath, localDest)
 	hideCmdWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("adb pull 失败 (%s): %s", filepath.Base(remotePath), strings.TrimSpace(string(out)))
+		return fmt.Errorf("%s", locales.ErrADBPull(filepath.Base(remotePath), strings.TrimSpace(string(out))))
 	}
 	return nil
 }

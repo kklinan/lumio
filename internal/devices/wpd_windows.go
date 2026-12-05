@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"lumio/internal/metadata"
+	"lumio/locales"
 )
 
 // detectWPDDevices enumerates Windows Portable Devices (MTP/PTP phones: both Apple iPhone and Android)
@@ -63,7 +64,7 @@ if ($null -ne $pc) {
 			Platform:   plat,
 			Transport:  TransportWPD,
 			Ready:      true,
-			StatusHint: "已通过 Windows 便携设备 (MTP/PTP) 连接",
+			StatusHint: locales.DevHintWPDReady(),
 		})
 	}
 	return devs
@@ -100,7 +101,7 @@ Walk-MTP $devItem.GetFolder '' 0
 	hideCmdWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil && len(out) == 0 {
-		return nil, fmt.Errorf("无法读取手机 MTP 存储目录，请确认手机已解锁并开启「文件传输 / 允许访问照片」")
+		return nil, fmt.Errorf("%s", locales.ErrWPDList())
 	}
 
 	var files []RemoteFile
@@ -152,7 +153,7 @@ $dst.CopyHere($item, 20)
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psScript)
 	hideCmdWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("Windows MTP 复制失败: %s", strings.TrimSpace(string(out)))
+		return fmt.Errorf("%s", locales.ErrWPDCopy(strings.TrimSpace(string(out))))
 	}
 	return nil
 }

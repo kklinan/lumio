@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"lumio/internal/metadata"
+	"lumio/locales"
 )
 
 // FormatSample returns an example filename stem for the given format and timestamp.
@@ -130,7 +131,7 @@ func ScanLocalPaths(ctx context.Context, paths []string, excludeDir string, onPr
 		})
 		if onProgress != nil && (i%15 == 0 || i == total-1) {
 			onProgress(ProgressEvent{
-				Phase:       "正在扫描文件并解析拍摄时间",
+				Phase:       locales.ProgressScanMetadata(),
 				Current:     i + 1,
 				Total:       total,
 				CurrentFile: filepath.Base(fp),
@@ -514,7 +515,7 @@ func hashFile(path string) (string, error) {
 func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(ProgressEvent)) ([]PlanItem, Summary, error) {
 	start := time.Now()
 	if strings.TrimSpace(cfg.TargetDir) == "" {
-		return plan, Summary{}, errors.New("未选择目标输出目录")
+		return plan, Summary{}, errors.New(locales.ErrNoTargetDir())
 	}
 
 	out := slices.Clone(plan)
@@ -548,7 +549,7 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 		doneCount++
 		if onProgress != nil {
 			onProgress(ProgressEvent{
-				Phase:       "正在整理写入相册文件",
+				Phase:       locales.ProgressWritingFiles(),
 				Current:     doneCount,
 				Total:       actionable,
 				CurrentFile: fmt.Sprintf("%s -> %s", item.Source.OrigName, item.DestRelPath),
@@ -595,7 +596,7 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 
 	if onProgress != nil {
 		onProgress(ProgressEvent{
-			Phase:      "整理完成",
+			Phase:      locales.ProgressDone(),
 			Current:    actionable,
 			Total:      actionable,
 			BytesDone:  bytesDone,
@@ -687,7 +688,7 @@ func copyFileAtomic(ctx context.Context, src, dst string, preserveTime time.Time
 			}
 		}
 		if written != srcInfo.Size() {
-			return fmt.Errorf("写入字节数不匹配 (%d != %d)", written, srcInfo.Size())
+			return errors.New(locales.ErrSizeMismatch(strconv.FormatInt(written, 10), strconv.FormatInt(srcInfo.Size(), 10)))
 		}
 		return out.Sync()
 	}()
