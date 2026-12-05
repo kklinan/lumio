@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"lumio/internal/converter"
 	"lumio/internal/devices"
 	"lumio/internal/lantransfer"
 	"lumio/internal/metadata"
@@ -70,6 +71,17 @@ type app struct {
 	lanTargetDir     string
 	lanSourcesBySize map[int64][]string
 
+	// Multi-profile presets, WebDAV target, HEIC conversion, & stats dashboard (v2.0 Epics 10-12)
+	profiles        []Profile
+	activeProfileID string
+	addingProfile   bool
+	newProfileName  string
+	targetModeIdx   int // 0: local folder, 1: WebDAV / NAS
+	testingWebDAV   bool
+	heicQualityStr  string
+	showStatsModal  bool
+	statsScroll     ui.ScrollState
+
 	// Local, USB, and LAN sources
 	localRoots     []string
 	usbDevices     []devices.Device
@@ -127,45 +139,21 @@ type app struct {
 
 func newApp() *app {
 	st := loadSettings()
-	fmtIdx := 0
-	switch st.Format {
-	case organizer.FormatDateSeq:
-		fmtIdx = 1
-	case organizer.FormatCustom:
-		fmtIdx = 2
-	}
-	actIdx := 0
-	if st.Action == organizer.ActionMove {
-		actIdx = 1
-	}
-	filterCfg := organizer.DefaultFilterConfig()
-	if st.Filter != nil {
-		filterCfg = *st.Filter
-	}
-	minSizeText := ""
-	if filterCfg.MinSizeKB > 0 {
-		minSizeText = strconv.FormatInt(filterCfg.MinSizeKB, 10)
-	}
 	hist, _ := organizer.LoadHistory(historyFilePath())
+	activeProf := st.Profiles[0]
+	for _, p := range st.Profiles {
+		if p.ID == st.ActiveProfileID {
+			activeProf = p
+			break
+		}
+	}
 	a := &app{
-		cfg: organizer.Config{
-			TargetDir:      st.TargetDir,
-			Format:         st.Format,
-			DirTemplate:    st.DirTemplate,
-			NameTemplate:   st.NameTemplate,
-			Filter:         filterCfg,
-			Action:         st.Action,
-			SkipDuplicates: st.SkipDuplicates,
-			PairLivePhotos: st.PairLivePhotos,
-			WriteEXIFTime:  st.WriteEXIFTime,
-		},
 		autoOrganizeLAN:       st.AutoOrganizeLAN,
 		themeMode:             st.ThemeMode,
 		language:              st.Language,
-		formatIdx:             fmtIdx,
-		actionIdx:             actIdx,
+		profiles:              st.Profiles,
+		activeProfileID:       activeProf.ID,
 		history:               hist,
-		minSizeStr:            minSizeText,
 		checkedIDs:            make(map[string]bool),
 		similarSensIdx:        1, // Balanced (<= 6)
 		selectedRow:           -1,
@@ -174,6 +162,7 @@ func newApp() *app {
 		previewWinSplitPct:    64,
 		previewModalSplitPct:  56,
 	}
+	a.applyProfileToUI(activeProf)
 	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 	return a
 }
@@ -209,7 +198,7 @@ func (a *app) view(c *ui.Context) {
 	m := a.msgs(c)
 
 	// Workspace keyboard quick-culling shortcuts (yields automatically while typing in inputs or modals).
-	if !c.FocusTakesText() && !a.showHistoryModal && !a.showSimilarModal && !a.showTimeModal && len(a.filteredPlan) > 0 {
+	if !c.FocusTakesText() && !a.showHistoryModal && !a.showSimilarModal && !a.showTimeModal && !a.showStatsModal && len(a.filteredPlan) > 0 {
 		if c.Shortcut(0, ui.KeySpace) {
 			a.showPreview = !a.showPreview
 			if !a.showPreview {
@@ -256,6 +245,7 @@ func (a *app) view(c *ui.Context) {
 	a.renderHistoryModal(c, t, m)
 	a.renderSimilarModal(c, t, m)
 	a.renderTimeModal(c, t, m)
+	a.renderStatsModal(c, t, m)
 	if a.win == nil {
 		a.renderPreviewModal(c, t, m)
 	}
@@ -290,12 +280,14 @@ func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 					pendingCount++
 				}
 			}
-			if pendingCount > 0 && strings.TrimSpace(a.cfg.TargetDir) != "" && !a.rebuildingPlan {
+			hasTarget := a.cfg.WebDAV.Active() || (!a.cfg.WebDAV.Enabled && strings.TrimSpace(a.cfg.TargetDir) != "")
+			datesValid := organizer.ValidateFilterDates(a.cfg.Filter) == organizer.FilterDateOK
+			if pendingCount > 0 && hasTarget && datesValid && !a.rebuildingPlan {
 				ui.PrimaryButton(c.Key("top_organize_btn"), m.CtaStartCount(pendingCount)).OnClick(a.startOrganize)
 			}
 		}
 
-		if strings.TrimSpace(a.cfg.TargetDir) != "" {
+		if !a.cfg.WebDAV.Enabled && strings.TrimSpace(a.cfg.TargetDir) != "" {
 			ui.Button(c, m.TopOpenTarget()).OnClick(func() {
 				_ = os.MkdirAll(a.cfg.TargetDir, 0o755)
 				if a.win != nil {
@@ -303,6 +295,10 @@ func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 				}
 			})
 		}
+
+		ui.Button(c.Key("top_stats_btn"), m.TopStats()).OnClick(func() {
+			a.showStatsModal = true
+		})
 
 		ui.Button(c.Key("top_history_btn"), m.TopHistory()).OnClick(func() {
 			a.showHistoryModal = true
@@ -335,6 +331,7 @@ func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 func (a *app) renderLeftSidebar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	ui.Column(c).Width(388).Shrink(0).AlignItems(ui.Stretch).Background(t.Surface.Alpha(0.3)).Children(func() {
 		ui.Scroll(c.Key("left_scroll")).TrackScroll(&a.leftScroll).Grow(1).Padding(16).Gap(14).Children(func() {
+			a.renderProfileBar(c, t, m)
 			a.renderSourceCard(c, t, m)
 			a.renderTargetCard(c, t, m)
 			a.renderNamingCard(c, t, m)
@@ -590,20 +587,117 @@ func (a *app) renderLANSourceTab(c *ui.Context, t *ui.Theme, m locales.Messages)
 	}
 }
 
+func (a *app) renderProfileBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	ui.Column(c).Padding(7, 10).Gap(4).Radius(10).Background(t.Surface).Border(1, t.Border).Children(func() {
+		ui.Row(c).Gap(6).Children(func() {
+			ui.Text(c, m.ProfileLabel()).FontSize(11.5).Bold().TextColor(t.TextMuted)
+			ui.PopoverMenuButton(c.Key("profile_menu"), a.activeProfileName(m), func(menu *ui.Menu) {
+				for _, prof := range a.profiles {
+					p := prof
+					if menu.Item(a.profileDisplayName(p, m)).Radio(p.ID == a.activeProfileID).Chosen() {
+						a.switchProfile(p.ID)
+					}
+				}
+			}).Label(m.ProfileLabel()).Grow(1)
+
+			ui.Button(c.Key("profile_add_btn"), m.ProfileNewBtn()).Disabled(a.busy).OnClick(func() {
+				a.addingProfile = !a.addingProfile
+			})
+			if len(a.profiles) > 1 {
+				ui.Button(c.Key("profile_del_btn"), m.ProfileDeleteBtn()).Disabled(a.busy).OnClick(a.deleteActiveProfile)
+			}
+		})
+
+		ui.Text(c, a.activeProfileSummary(m)).FontSize(10.5).TextColor(t.Accent).SingleLine()
+
+		if a.addingProfile {
+			ui.Row(c).Gap(6).Children(func() {
+				ui.TextInput(c.Key("profile_new_input"), &a.newProfileName).
+					Placeholder(m.ProfileNewPlaceholder()).
+					Label(m.ProfileLabel()).
+					Grow(1)
+				ui.PrimaryButton(c.Key("profile_save_btn"), m.ProfileSaveBtn()).
+					Disabled(strings.TrimSpace(a.newProfileName) == "").
+					OnClick(func() {
+						a.createProfile(a.newProfileName)
+					})
+			})
+		}
+	})
+}
+
 func (a *app) renderTargetCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	sectionCard(c, t, m.TargetSectionTitle(), func() {
-		ui.Row(c).Gap(8).Children(func() {
-			if ui.TextInput(c.Key("target_dir_input"), &a.cfg.TargetDir).
-				Placeholder(m.TargetPlaceholder()).
-				Label(m.TargetInputLabel()).
-				Disabled(a.busy).
-				Grow(1).Changed() {
+		prevMode := a.targetModeIdx
+		ui.Segmented(c.Key("target_mode_seg"), &a.targetModeIdx, m.TargetModeLocal(), m.TargetModeWebDAV()).
+			FillEqually().Label(m.TargetSectionTitle())
+		if a.targetModeIdx != prevMode {
+			a.cfg.WebDAV.Enabled = a.targetModeIdx == 1
+			a.persistConfig()
+			a.rebuildPlan()
+		}
+
+		if a.targetModeIdx == 0 {
+			ui.Row(c).Gap(8).Children(func() {
+				if ui.TextInput(c.Key("target_dir_input"), &a.cfg.TargetDir).
+					Placeholder(m.TargetPlaceholder()).
+					Label(m.TargetInputLabel()).
+					Disabled(a.busy).
+					Grow(1).Changed() {
+					a.persistConfig()
+					a.rebuildPlan()
+				}
+				ui.Button(c, m.TargetBrowse()).Disabled(a.busy).OnClick(a.pickTargetDirectory)
+			})
+			ui.Text(c, m.TargetHint()).FontSize(11).TextColor(t.TextMuted)
+			return
+		}
+
+		// WebDAV / NAS remote destination configuration
+		ui.Column(c).Gap(6).Children(func() {
+			ui.Text(c, m.WebdavURLLabel()).FontSize(11).TextColor(t.TextMuted)
+			if ui.TextInput(c.Key("webdav_url_in"), &a.cfg.WebDAV.BaseURL).
+				Placeholder(m.WebdavURLPlaceholder()).
+				Label(m.WebdavURLLabel()).
+				Disabled(a.busy).Changed() {
 				a.persistConfig()
-				a.rebuildPlanAsync()
 			}
-			ui.Button(c, m.TargetBrowse()).Disabled(a.busy).OnClick(a.pickTargetDirectory)
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Column(c).Gap(3).Grow(1).Children(func() {
+					ui.Text(c, m.WebdavUserLabel()).FontSize(10.5).TextColor(t.TextMuted)
+					if ui.TextInput(c.Key("webdav_user_in"), &a.cfg.WebDAV.Username).
+						Label(m.WebdavUserLabel()).
+						Disabled(a.busy).Changed() {
+						a.persistConfig()
+					}
+				})
+				ui.Column(c).Gap(3).Grow(1).Children(func() {
+					ui.Text(c, m.WebdavPassLabel()).FontSize(10.5).TextColor(t.TextMuted)
+					if ui.TextInput(c.Key("webdav_pass_in"), &a.cfg.WebDAV.Password).
+						Password().
+						Label(m.WebdavPassLabel()).
+						Disabled(a.busy).Changed() {
+						a.persistConfig()
+					}
+				})
+			})
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Column(c).Gap(3).Grow(1).Children(func() {
+					ui.Text(c, m.WebdavSubPathLabel()).FontSize(10.5).TextColor(t.TextMuted)
+					if ui.TextInput(c.Key("webdav_sub_in"), &a.cfg.WebDAV.SubPath).
+						Placeholder(m.WebdavSubPathPlaceholder()).
+						Label(m.WebdavSubPathLabel()).
+						Disabled(a.busy).Changed() {
+						a.persistConfig()
+					}
+				})
+				testLbl := m.WebdavTestBtn()
+				if a.testingWebDAV {
+					testLbl = m.WebdavTesting()
+				}
+				ui.Button(c.Key("webdav_test_btn"), testLbl).Disabled(a.busy || a.testingWebDAV).OnClick(a.testWebDAVConnection)
+			})
 		})
-		ui.Text(c, m.TargetHint()).FontSize(11).TextColor(t.TextMuted)
 	})
 }
 
@@ -727,6 +821,40 @@ func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 
 		ui.Row(c).Gap(8).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).Children(func() {
+				ui.Text(c, m.NamingHeicTitle()).FontSize(12)
+				if backend := converter.BackendName(); backend != "" {
+					ui.Text(c, m.NamingHeicDesc(backend)).FontSize(10.5).TextColor(t.TextMuted)
+				} else {
+					ui.Text(c, m.NamingHeicUnavailable()).FontSize(10.5).TextColor(t.TextMuted)
+				}
+			})
+			if ui.Switch(c.Key("heic_jpg_sw"), &a.cfg.ConvertHEICToJPG).
+				Label(m.NamingHeicTitle()).
+				Disabled(a.busy || !converter.Available()).Changed() {
+				a.persistConfig()
+				a.rebuildPlan()
+			}
+		})
+		if a.cfg.ConvertHEICToJPG {
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Text(c, m.NamingHeicQuality()).FontSize(11).TextColor(t.TextMuted).Grow(1)
+				if ui.TextInput(c.Key("heic_qual_in"), &a.heicQualityStr).
+					Placeholder("92").
+					Label(m.NamingHeicQuality()).
+					Width(72).
+					Disabled(a.busy).Changed() {
+					q, err := strconv.Atoi(strings.TrimSpace(a.heicQualityStr))
+					if err != nil {
+						q = converter.DefaultJPEGQuality
+					}
+					a.cfg.HEICQuality = converter.ClampQuality(q)
+					a.persistConfig()
+				}
+			})
+		}
+
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Column(c).Gap(2).Grow(1).Children(func() {
 				ui.Text(c, m.NamingDeleteDeviceTitle()).FontSize(12)
 				ui.Text(c, m.NamingDeleteDeviceDesc()).FontSize(10.5).TextColor(t.TextMuted)
 			})
@@ -791,7 +919,9 @@ func (a *app) renderBottomCTA(c *ui.Context, t *ui.Theme, m locales.Messages) {
 		}
 		tmplValid := a.cfg.Format != organizer.FormatCustom ||
 			organizer.ValidateTemplates(a.cfg.DirTemplate, a.cfg.NameTemplate) == nil
-		canStart := pendingCount > 0 && strings.TrimSpace(a.cfg.TargetDir) != "" && !a.rebuildingPlan && tmplValid
+		hasTarget := a.cfg.WebDAV.Active() || (!a.cfg.WebDAV.Enabled && strings.TrimSpace(a.cfg.TargetDir) != "")
+		datesValid := organizer.ValidateFilterDates(a.cfg.Filter) == organizer.FilterDateOK
+		canStart := pendingCount > 0 && hasTarget && datesValid && !a.rebuildingPlan && tmplValid
 		ui.PrimaryButton(c.Key("start_organize_btn"), btnLabel).
 			Height(38).
 			Disabled(!canStart).
@@ -814,7 +944,7 @@ func (a *app) renderFilterCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 				ui.Badge(c, m.FilterActiveBadge(active))
 			}
 			ui.Spacer(c)
-			if a.showFilters && (active > 0 || !a.cfg.Filter.SkipMacOSBundles) {
+			if a.showFilters && a.hasNonDefaultFilters() {
 				ui.Button(c.Key("reset_filters_btn"), m.FilterReset()).Disabled(a.busy).OnClick(a.resetFilters)
 			}
 		})
@@ -891,6 +1021,10 @@ func (a *app) renderFilterCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 				}
 			})
 		})
+
+		if dateErr := a.filterDateErrorText(m); dateErr != "" {
+			ui.Text(c, dateErr).FontSize(11).TextColor(t.Danger)
+		}
 	})
 }
 
@@ -1379,7 +1513,7 @@ func formatBytes(b int64) string {
 
 func main() {
 	mygo.App.SetName("Lumio")
-	mygo.App.SetVersion("1.2.0")
+	mygo.App.SetVersion("2.0.0")
 
 	a := newApp()
 

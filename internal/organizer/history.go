@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"lumio/internal/index"
 )
 
 const maxHistoryRecords = 50
@@ -82,7 +84,11 @@ func BuildBatchRecord(plan []PlanItem, summary Summary, cfg Config, deviceDelete
 		h, _ := hashFile(it.DestFullPath)
 		effectiveAction := ActionCopy
 		reversible := true
-		if it.Source.DeleteStaged {
+		if cfg.WebDAV.Active() {
+			// Remote WebDAV uploads are not reverted automatically via local filesystem paths.
+			effectiveAction = ActionCopy
+			reversible = false
+		} else if it.Source.DeleteStaged {
 			// Staged temp copy was moved into TargetDir; deleting DestPath would lose the only local copy.
 			effectiveAction = ActionMove
 			reversible = false
@@ -116,6 +122,8 @@ func BuildBatchRecord(plan []PlanItem, summary Summary, cfg Config, deviceDelete
 // Empty subdirectories created inside TargetDir are pruned automatically.
 func UndoBatch(ctx context.Context, rec BatchRecord, onProgress func(ProgressEvent)) (UndoSummary, error) {
 	var sum UndoSummary
+	archIdx := index.Load(rec.TargetDir)
+	defer func() { _ = archIdx.Save() }()
 	total := len(rec.Entries)
 	for i := total - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
@@ -155,6 +163,7 @@ func UndoBatch(ctx context.Context, rec BatchRecord, onProgress func(ProgressEve
 				continue
 			}
 			pruneEmptyParents(filepath.Dir(e.DestPath), rec.TargetDir)
+			archIdx.Remove(e.DestRelPath)
 			sum.Reverted++
 		case ActionMove:
 			if e.SrcPath == "" {
@@ -175,6 +184,7 @@ func UndoBatch(ctx context.Context, rec BatchRecord, onProgress func(ProgressEve
 				continue
 			}
 			pruneEmptyParents(filepath.Dir(e.DestPath), rec.TargetDir)
+			archIdx.Remove(e.DestRelPath)
 			sum.Reverted++
 		default:
 			sum.Skipped++

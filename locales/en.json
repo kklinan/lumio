@@ -587,6 +587,9 @@
   "filterMinSizeKB": "Min size (KB)",
   "filterDateFrom": "From date (YYYY-MM-DD)",
   "filterDateTo": "To date (YYYY-MM-DD)",
+  "filterDateInvalidFrom": "Invalid start date — use YYYY-MM-DD (e.g. 2026-01-01)",
+  "filterDateInvalidTo": "Invalid end date — use YYYY-MM-DD (e.g. 2026-12-31)",
+  "filterDateRangeErr": "Start date cannot be later than end date",
   "filterReset": "Reset Filters",
 
   "colSelect": "Sel",
@@ -723,5 +726,81 @@
   "mobilePreflightSkipped": "Already archived (skipped)",
   "mobileRetryFailed": "Retry Failed",
   "mobileChunkRetrying": "Retrying chunk",
-  "mobileDupCountPrefix": "duplicates skipped"
+  "mobileDupCountPrefix": "duplicates skipped",
+
+  "profileLabel": "Preset",
+  "profileDefaultName": "Default (Local YYYY/MM)",
+  "profileCompatName": "Shareable JPG (HEIC→JPG)",
+  "profileProCameraName": "Camera & Day (Custom)",
+  "profileNASName": "Home NAS (WebDAV)",
+  "profileNewBtn": "+ Preset",
+  "profileNewPlaceholder": "Preset name (e.g. Travel SSD)",
+  "profileSaveBtn": "Save",
+  "profileDeleteBtn": "Delete",
+  "bannerProfileCreated": "Created preset \"{name}\"",
+  "@bannerProfileCreated": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "bannerProfileSwitched": "Switched to preset \"{name}\"",
+  "@bannerProfileSwitched": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "bannerProfileDeleted": "Deleted preset \"{name}\"",
+  "@bannerProfileDeleted": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+
+  "targetModeLocal": "Local Folder",
+  "targetModeWebDAV": "WebDAV / NAS",
+  "webdavURLLabel": "WebDAV URL",
+  "webdavURLPlaceholder": "https://nas.local:5006/dav",
+  "webdavUserLabel": "Username",
+  "webdavPassLabel": "Password",
+  "webdavSubPathLabel": "Remote Subfolder",
+  "webdavSubPathPlaceholder": "Photos/Lumio",
+  "webdavTestBtn": "Test Connection",
+  "webdavTesting": "Testing…",
+  "bannerWebDAVOK": "WebDAV connection succeeded!",
+  "bannerWebDAVErr": "WebDAV connection failed: {err}",
+  "@bannerWebDAVErr": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "bannerNoWebDAVURL": "Please enter a valid WebDAV server URL first",
+
+  "namingHeicTitle": "Convert HEIC to JPG",
+  "namingHeicDesc": "Transcode Apple HEIC/HEIF photos to compatible JPEG while keeping EXIF date ({backend})",
+  "@namingHeicDesc": {
+    "placeholders": {
+      "backend": { "type": "String" }
+    }
+  },
+  "namingHeicUnavailable": "Install libheif / ImageMagick to enable HEIC to JPG conversion on this OS",
+  "namingHeicQuality": "JPEG Quality (50–100)",
+
+  "topStats": "Stats",
+  "statsTitle": "Album Statistics Dashboard",
+  "statsEmpty": "Add photos or videos to view breakdown by month, media type, camera model, and duplicate savings.",
+  "statsDupSavingsTitle": "Duplicate Space Reclaimable",
+  "statsDupSavingsSub": "{count, plural, one {# duplicate file skipped} other {# duplicate files skipped}}",
+  "@statsDupSavingsSub": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "statsByType": "By Media Type",
+  "statsByMonth": "Top Months",
+  "statsByCamera": "By Camera Model",
+  "statsTypePhotos": "Standard Photos",
+  "statsTypeRAW": "RAW Photos",
+  "statsTypeVideos": "Videos",
+  "statsTypeSidecars": "Sidecars (.xmp/.aae)",
+  "statsCameraUnknown": "Unknown Camera"
 }

@@ -196,6 +196,52 @@ func IsLikelyScreenshot(origName string) bool {
 	return false
 }
 
+// FilterDateStatus describes validation results for FilterConfig.DateFrom and FilterConfig.DateTo.
+type FilterDateStatus int
+
+const (
+	FilterDateOK FilterDateStatus = iota
+	FilterDateInvalidFrom
+	FilterDateInvalidTo
+	FilterDateRangeReversed
+)
+
+// ParseFilterDate strictly parses a YYYY-MM-DD calendar date in local time (1970..2100).
+// Returns (zero, true) if s is empty; returns (zero, false) if s is malformed or non-existent (e.g. 2026-02-30).
+func ParseFilterDate(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, true
+	}
+	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
+		return time.Time{}, false
+	}
+	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
+	if err != nil {
+		return time.Time{}, false
+	}
+	if t.Format("2006-01-02") != s || t.Year() < 1970 || t.Year() > 2100 {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+// ValidateFilterDates validates both date bounds and ensures DateFrom <= DateTo when both are set.
+func ValidateFilterDates(f FilterConfig) FilterDateStatus {
+	fromT, fromOK := ParseFilterDate(f.DateFrom)
+	if !fromOK {
+		return FilterDateInvalidFrom
+	}
+	toT, toOK := ParseFilterDate(f.DateTo)
+	if !toOK {
+		return FilterDateInvalidTo
+	}
+	if !fromT.IsZero() && !toT.IsZero() && fromT.After(toT) {
+		return FilterDateRangeReversed
+	}
+	return FilterDateOK
+}
+
 // MatchesFilter reports whether item passes all active filter criteria.
 func MatchesFilter(item SourceItem, f FilterConfig) bool {
 	ext := strings.ToLower(item.OrigExt)
@@ -214,19 +260,15 @@ func MatchesFilter(item SourceItem, f FilterConfig) bool {
 	if f.MinSizeKB > 0 && item.Kind != metadata.MediaSidecar && item.Size < f.MinSizeKB*1024 {
 		return false
 	}
-	if fromStr := strings.TrimSpace(f.DateFrom); fromStr != "" {
-		if fromT, err := time.ParseInLocation("2006-01-02", fromStr, time.Local); err == nil {
-			if item.CaptureTime.In(time.Local).Before(fromT) {
-				return false
-			}
+	if fromT, ok := ParseFilterDate(f.DateFrom); ok && !fromT.IsZero() {
+		if item.CaptureTime.In(time.Local).Before(fromT) {
+			return false
 		}
 	}
-	if toStr := strings.TrimSpace(f.DateTo); toStr != "" {
-		if toT, err := time.ParseInLocation("2006-01-02", toStr, time.Local); err == nil {
-			endOfDay := toT.Add(24 * time.Hour)
-			if !item.CaptureTime.In(time.Local).Before(endOfDay) {
-				return false
-			}
+	if toT, ok := ParseFilterDate(f.DateTo); ok && !toT.IsZero() {
+		endOfDay := toT.Add(24 * time.Hour)
+		if !item.CaptureTime.In(time.Local).Before(endOfDay) {
+			return false
 		}
 	}
 	return true

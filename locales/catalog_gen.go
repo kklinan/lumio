@@ -2805,6 +2805,36 @@ func (msgs Messages) FilterDateTo() string {
 	return Catalog.Format(msgs.locale, "filterDateTo", nil)
 }
 
+// FilterDateInvalidFrom says "Invalid start date — use YYYY-MM-DD (e.g. 2026-01-01)"
+// in the language the app shows.
+func FilterDateInvalidFrom() string { return In(i18n.Locale()).FilterDateInvalidFrom() }
+
+// FilterDateInvalidFrom says "Invalid start date — use YYYY-MM-DD (e.g. 2026-01-01)"
+// in the language of msgs.
+func (msgs Messages) FilterDateInvalidFrom() string {
+	return Catalog.Format(msgs.locale, "filterDateInvalidFrom", nil)
+}
+
+// FilterDateInvalidTo says "Invalid end date — use YYYY-MM-DD (e.g. 2026-12-31)"
+// in the language the app shows.
+func FilterDateInvalidTo() string { return In(i18n.Locale()).FilterDateInvalidTo() }
+
+// FilterDateInvalidTo says "Invalid end date — use YYYY-MM-DD (e.g. 2026-12-31)"
+// in the language of msgs.
+func (msgs Messages) FilterDateInvalidTo() string {
+	return Catalog.Format(msgs.locale, "filterDateInvalidTo", nil)
+}
+
+// FilterDateRangeErr says "Start date cannot be later than end date"
+// in the language the app shows.
+func FilterDateRangeErr() string { return In(i18n.Locale()).FilterDateRangeErr() }
+
+// FilterDateRangeErr says "Start date cannot be later than end date"
+// in the language of msgs.
+func (msgs Messages) FilterDateRangeErr() string {
+	return Catalog.Format(msgs.locale, "filterDateRangeErr", nil)
+}
+
 // FilterReset says "Reset Filters"
 // in the language the app shows.
 func FilterReset() string { return In(i18n.Locale()).FilterReset() }
@@ -3391,4 +3421,424 @@ func MobileDupCountPrefix() string { return In(i18n.Locale()).MobileDupCountPref
 // in the language of msgs.
 func (msgs Messages) MobileDupCountPrefix() string {
 	return Catalog.Format(msgs.locale, "mobileDupCountPrefix", nil)
+}
+
+// ProfileLabel says "Preset"
+// in the language the app shows.
+func ProfileLabel() string { return In(i18n.Locale()).ProfileLabel() }
+
+// ProfileLabel says "Preset"
+// in the language of msgs.
+func (msgs Messages) ProfileLabel() string {
+	return Catalog.Format(msgs.locale, "profileLabel", nil)
+}
+
+// ProfileDefaultName says "Default (Local YYYY/MM)"
+// in the language the app shows.
+func ProfileDefaultName() string { return In(i18n.Locale()).ProfileDefaultName() }
+
+// ProfileDefaultName says "Default (Local YYYY/MM)"
+// in the language of msgs.
+func (msgs Messages) ProfileDefaultName() string {
+	return Catalog.Format(msgs.locale, "profileDefaultName", nil)
+}
+
+// ProfileCompatName says "Shareable JPG (HEIC→JPG)"
+// in the language the app shows.
+func ProfileCompatName() string { return In(i18n.Locale()).ProfileCompatName() }
+
+// ProfileCompatName says "Shareable JPG (HEIC→JPG)"
+// in the language of msgs.
+func (msgs Messages) ProfileCompatName() string {
+	return Catalog.Format(msgs.locale, "profileCompatName", nil)
+}
+
+// ProfileProCameraName says "Camera & Day (Custom)"
+// in the language the app shows.
+func ProfileProCameraName() string { return In(i18n.Locale()).ProfileProCameraName() }
+
+// ProfileProCameraName says "Camera & Day (Custom)"
+// in the language of msgs.
+func (msgs Messages) ProfileProCameraName() string {
+	return Catalog.Format(msgs.locale, "profileProCameraName", nil)
+}
+
+// ProfileNASName says "Home NAS (WebDAV)"
+// in the language the app shows.
+func ProfileNASName() string { return In(i18n.Locale()).ProfileNASName() }
+
+// ProfileNASName says "Home NAS (WebDAV)"
+// in the language of msgs.
+func (msgs Messages) ProfileNASName() string {
+	return Catalog.Format(msgs.locale, "profileNASName", nil)
+}
+
+// ProfileNewBtn says "+ Preset"
+// in the language the app shows.
+func ProfileNewBtn() string { return In(i18n.Locale()).ProfileNewBtn() }
+
+// ProfileNewBtn says "+ Preset"
+// in the language of msgs.
+func (msgs Messages) ProfileNewBtn() string {
+	return Catalog.Format(msgs.locale, "profileNewBtn", nil)
+}
+
+// ProfileNewPlaceholder says "Preset name (e.g. Travel SSD)"
+// in the language the app shows.
+func ProfileNewPlaceholder() string { return In(i18n.Locale()).ProfileNewPlaceholder() }
+
+// ProfileNewPlaceholder says "Preset name (e.g. Travel SSD)"
+// in the language of msgs.
+func (msgs Messages) ProfileNewPlaceholder() string {
+	return Catalog.Format(msgs.locale, "profileNewPlaceholder", nil)
+}
+
+// ProfileSaveBtn says "Save"
+// in the language the app shows.
+func ProfileSaveBtn() string { return In(i18n.Locale()).ProfileSaveBtn() }
+
+// ProfileSaveBtn says "Save"
+// in the language of msgs.
+func (msgs Messages) ProfileSaveBtn() string {
+	return Catalog.Format(msgs.locale, "profileSaveBtn", nil)
+}
+
+// ProfileDeleteBtn says "Delete"
+// in the language the app shows.
+func ProfileDeleteBtn() string { return In(i18n.Locale()).ProfileDeleteBtn() }
+
+// ProfileDeleteBtn says "Delete"
+// in the language of msgs.
+func (msgs Messages) ProfileDeleteBtn() string {
+	return Catalog.Format(msgs.locale, "profileDeleteBtn", nil)
+}
+
+// BannerProfileCreated says "Created preset \"{name}\""
+// in the language the app shows.
+func BannerProfileCreated(name string) string { return In(i18n.Locale()).BannerProfileCreated(name) }
+
+// BannerProfileCreated says "Created preset \"{name}\""
+// in the language of msgs.
+func (msgs Messages) BannerProfileCreated(name string) string {
+	return Catalog.Format(msgs.locale, "bannerProfileCreated", map[string]any{"name": name})
+}
+
+// BannerProfileSwitched says "Switched to preset \"{name}\""
+// in the language the app shows.
+func BannerProfileSwitched(name string) string { return In(i18n.Locale()).BannerProfileSwitched(name) }
+
+// BannerProfileSwitched says "Switched to preset \"{name}\""
+// in the language of msgs.
+func (msgs Messages) BannerProfileSwitched(name string) string {
+	return Catalog.Format(msgs.locale, "bannerProfileSwitched", map[string]any{"name": name})
+}
+
+// BannerProfileDeleted says "Deleted preset \"{name}\""
+// in the language the app shows.
+func BannerProfileDeleted(name string) string { return In(i18n.Locale()).BannerProfileDeleted(name) }
+
+// BannerProfileDeleted says "Deleted preset \"{name}\""
+// in the language of msgs.
+func (msgs Messages) BannerProfileDeleted(name string) string {
+	return Catalog.Format(msgs.locale, "bannerProfileDeleted", map[string]any{"name": name})
+}
+
+// TargetModeLocal says "Local Folder"
+// in the language the app shows.
+func TargetModeLocal() string { return In(i18n.Locale()).TargetModeLocal() }
+
+// TargetModeLocal says "Local Folder"
+// in the language of msgs.
+func (msgs Messages) TargetModeLocal() string {
+	return Catalog.Format(msgs.locale, "targetModeLocal", nil)
+}
+
+// TargetModeWebDAV says "WebDAV / NAS"
+// in the language the app shows.
+func TargetModeWebDAV() string { return In(i18n.Locale()).TargetModeWebDAV() }
+
+// TargetModeWebDAV says "WebDAV / NAS"
+// in the language of msgs.
+func (msgs Messages) TargetModeWebDAV() string {
+	return Catalog.Format(msgs.locale, "targetModeWebDAV", nil)
+}
+
+// WebdavURLLabel says "WebDAV URL"
+// in the language the app shows.
+func WebdavURLLabel() string { return In(i18n.Locale()).WebdavURLLabel() }
+
+// WebdavURLLabel says "WebDAV URL"
+// in the language of msgs.
+func (msgs Messages) WebdavURLLabel() string {
+	return Catalog.Format(msgs.locale, "webdavURLLabel", nil)
+}
+
+// WebdavURLPlaceholder says "https://nas.local:5006/dav"
+// in the language the app shows.
+func WebdavURLPlaceholder() string { return In(i18n.Locale()).WebdavURLPlaceholder() }
+
+// WebdavURLPlaceholder says "https://nas.local:5006/dav"
+// in the language of msgs.
+func (msgs Messages) WebdavURLPlaceholder() string {
+	return Catalog.Format(msgs.locale, "webdavURLPlaceholder", nil)
+}
+
+// WebdavUserLabel says "Username"
+// in the language the app shows.
+func WebdavUserLabel() string { return In(i18n.Locale()).WebdavUserLabel() }
+
+// WebdavUserLabel says "Username"
+// in the language of msgs.
+func (msgs Messages) WebdavUserLabel() string {
+	return Catalog.Format(msgs.locale, "webdavUserLabel", nil)
+}
+
+// WebdavPassLabel says "Password"
+// in the language the app shows.
+func WebdavPassLabel() string { return In(i18n.Locale()).WebdavPassLabel() }
+
+// WebdavPassLabel says "Password"
+// in the language of msgs.
+func (msgs Messages) WebdavPassLabel() string {
+	return Catalog.Format(msgs.locale, "webdavPassLabel", nil)
+}
+
+// WebdavSubPathLabel says "Remote Subfolder"
+// in the language the app shows.
+func WebdavSubPathLabel() string { return In(i18n.Locale()).WebdavSubPathLabel() }
+
+// WebdavSubPathLabel says "Remote Subfolder"
+// in the language of msgs.
+func (msgs Messages) WebdavSubPathLabel() string {
+	return Catalog.Format(msgs.locale, "webdavSubPathLabel", nil)
+}
+
+// WebdavSubPathPlaceholder says "Photos/Lumio"
+// in the language the app shows.
+func WebdavSubPathPlaceholder() string { return In(i18n.Locale()).WebdavSubPathPlaceholder() }
+
+// WebdavSubPathPlaceholder says "Photos/Lumio"
+// in the language of msgs.
+func (msgs Messages) WebdavSubPathPlaceholder() string {
+	return Catalog.Format(msgs.locale, "webdavSubPathPlaceholder", nil)
+}
+
+// WebdavTestBtn says "Test Connection"
+// in the language the app shows.
+func WebdavTestBtn() string { return In(i18n.Locale()).WebdavTestBtn() }
+
+// WebdavTestBtn says "Test Connection"
+// in the language of msgs.
+func (msgs Messages) WebdavTestBtn() string {
+	return Catalog.Format(msgs.locale, "webdavTestBtn", nil)
+}
+
+// WebdavTesting says "Testing…"
+// in the language the app shows.
+func WebdavTesting() string { return In(i18n.Locale()).WebdavTesting() }
+
+// WebdavTesting says "Testing…"
+// in the language of msgs.
+func (msgs Messages) WebdavTesting() string {
+	return Catalog.Format(msgs.locale, "webdavTesting", nil)
+}
+
+// BannerWebDAVOK says "WebDAV connection succeeded!"
+// in the language the app shows.
+func BannerWebDAVOK() string { return In(i18n.Locale()).BannerWebDAVOK() }
+
+// BannerWebDAVOK says "WebDAV connection succeeded!"
+// in the language of msgs.
+func (msgs Messages) BannerWebDAVOK() string {
+	return Catalog.Format(msgs.locale, "bannerWebDAVOK", nil)
+}
+
+// BannerWebDAVErr says "WebDAV connection failed: {err}"
+// in the language the app shows.
+func BannerWebDAVErr(err string) string { return In(i18n.Locale()).BannerWebDAVErr(err) }
+
+// BannerWebDAVErr says "WebDAV connection failed: {err}"
+// in the language of msgs.
+func (msgs Messages) BannerWebDAVErr(err string) string {
+	return Catalog.Format(msgs.locale, "bannerWebDAVErr", map[string]any{"err": err})
+}
+
+// BannerNoWebDAVURL says "Please enter a valid WebDAV server URL first"
+// in the language the app shows.
+func BannerNoWebDAVURL() string { return In(i18n.Locale()).BannerNoWebDAVURL() }
+
+// BannerNoWebDAVURL says "Please enter a valid WebDAV server URL first"
+// in the language of msgs.
+func (msgs Messages) BannerNoWebDAVURL() string {
+	return Catalog.Format(msgs.locale, "bannerNoWebDAVURL", nil)
+}
+
+// NamingHeicTitle says "Convert HEIC to JPG"
+// in the language the app shows.
+func NamingHeicTitle() string { return In(i18n.Locale()).NamingHeicTitle() }
+
+// NamingHeicTitle says "Convert HEIC to JPG"
+// in the language of msgs.
+func (msgs Messages) NamingHeicTitle() string {
+	return Catalog.Format(msgs.locale, "namingHeicTitle", nil)
+}
+
+// NamingHeicDesc says "Transcode Apple HEIC/HEIF photos to compatible JPEG while keeping EXIF date ({backend})"
+// in the language the app shows.
+func NamingHeicDesc(backend string) string { return In(i18n.Locale()).NamingHeicDesc(backend) }
+
+// NamingHeicDesc says "Transcode Apple HEIC/HEIF photos to compatible JPEG while keeping EXIF date ({backend})"
+// in the language of msgs.
+func (msgs Messages) NamingHeicDesc(backend string) string {
+	return Catalog.Format(msgs.locale, "namingHeicDesc", map[string]any{"backend": backend})
+}
+
+// NamingHeicUnavailable says "Install libheif / ImageMagick to enable HEIC to JPG conversion on this OS"
+// in the language the app shows.
+func NamingHeicUnavailable() string { return In(i18n.Locale()).NamingHeicUnavailable() }
+
+// NamingHeicUnavailable says "Install libheif / ImageMagick to enable HEIC to JPG conversion on this OS"
+// in the language of msgs.
+func (msgs Messages) NamingHeicUnavailable() string {
+	return Catalog.Format(msgs.locale, "namingHeicUnavailable", nil)
+}
+
+// NamingHeicQuality says "JPEG Quality (50–100)"
+// in the language the app shows.
+func NamingHeicQuality() string { return In(i18n.Locale()).NamingHeicQuality() }
+
+// NamingHeicQuality says "JPEG Quality (50–100)"
+// in the language of msgs.
+func (msgs Messages) NamingHeicQuality() string {
+	return Catalog.Format(msgs.locale, "namingHeicQuality", nil)
+}
+
+// TopStats says "Stats"
+// in the language the app shows.
+func TopStats() string { return In(i18n.Locale()).TopStats() }
+
+// TopStats says "Stats"
+// in the language of msgs.
+func (msgs Messages) TopStats() string {
+	return Catalog.Format(msgs.locale, "topStats", nil)
+}
+
+// StatsTitle says "Album Statistics Dashboard"
+// in the language the app shows.
+func StatsTitle() string { return In(i18n.Locale()).StatsTitle() }
+
+// StatsTitle says "Album Statistics Dashboard"
+// in the language of msgs.
+func (msgs Messages) StatsTitle() string {
+	return Catalog.Format(msgs.locale, "statsTitle", nil)
+}
+
+// StatsEmpty says "Add photos or videos to view breakdown by month, media type, camera model, and duplicate savings."
+// in the language the app shows.
+func StatsEmpty() string { return In(i18n.Locale()).StatsEmpty() }
+
+// StatsEmpty says "Add photos or videos to view breakdown by month, media type, camera model, and duplicate savings."
+// in the language of msgs.
+func (msgs Messages) StatsEmpty() string {
+	return Catalog.Format(msgs.locale, "statsEmpty", nil)
+}
+
+// StatsDupSavingsTitle says "Duplicate Space Reclaimable"
+// in the language the app shows.
+func StatsDupSavingsTitle() string { return In(i18n.Locale()).StatsDupSavingsTitle() }
+
+// StatsDupSavingsTitle says "Duplicate Space Reclaimable"
+// in the language of msgs.
+func (msgs Messages) StatsDupSavingsTitle() string {
+	return Catalog.Format(msgs.locale, "statsDupSavingsTitle", nil)
+}
+
+// StatsDupSavingsSub says "{count, plural, one {# duplicate file skipped} other {# duplicate files skipped}}"
+// in the language the app shows.
+func StatsDupSavingsSub(count int) string { return In(i18n.Locale()).StatsDupSavingsSub(count) }
+
+// StatsDupSavingsSub says "{count, plural, one {# duplicate file skipped} other {# duplicate files skipped}}"
+// in the language of msgs.
+func (msgs Messages) StatsDupSavingsSub(count int) string {
+	return Catalog.Format(msgs.locale, "statsDupSavingsSub", map[string]any{"count": count})
+}
+
+// StatsByType says "By Media Type"
+// in the language the app shows.
+func StatsByType() string { return In(i18n.Locale()).StatsByType() }
+
+// StatsByType says "By Media Type"
+// in the language of msgs.
+func (msgs Messages) StatsByType() string {
+	return Catalog.Format(msgs.locale, "statsByType", nil)
+}
+
+// StatsByMonth says "Top Months"
+// in the language the app shows.
+func StatsByMonth() string { return In(i18n.Locale()).StatsByMonth() }
+
+// StatsByMonth says "Top Months"
+// in the language of msgs.
+func (msgs Messages) StatsByMonth() string {
+	return Catalog.Format(msgs.locale, "statsByMonth", nil)
+}
+
+// StatsByCamera says "By Camera Model"
+// in the language the app shows.
+func StatsByCamera() string { return In(i18n.Locale()).StatsByCamera() }
+
+// StatsByCamera says "By Camera Model"
+// in the language of msgs.
+func (msgs Messages) StatsByCamera() string {
+	return Catalog.Format(msgs.locale, "statsByCamera", nil)
+}
+
+// StatsTypePhotos says "Standard Photos"
+// in the language the app shows.
+func StatsTypePhotos() string { return In(i18n.Locale()).StatsTypePhotos() }
+
+// StatsTypePhotos says "Standard Photos"
+// in the language of msgs.
+func (msgs Messages) StatsTypePhotos() string {
+	return Catalog.Format(msgs.locale, "statsTypePhotos", nil)
+}
+
+// StatsTypeRAW says "RAW Photos"
+// in the language the app shows.
+func StatsTypeRAW() string { return In(i18n.Locale()).StatsTypeRAW() }
+
+// StatsTypeRAW says "RAW Photos"
+// in the language of msgs.
+func (msgs Messages) StatsTypeRAW() string {
+	return Catalog.Format(msgs.locale, "statsTypeRAW", nil)
+}
+
+// StatsTypeVideos says "Videos"
+// in the language the app shows.
+func StatsTypeVideos() string { return In(i18n.Locale()).StatsTypeVideos() }
+
+// StatsTypeVideos says "Videos"
+// in the language of msgs.
+func (msgs Messages) StatsTypeVideos() string {
+	return Catalog.Format(msgs.locale, "statsTypeVideos", nil)
+}
+
+// StatsTypeSidecars says "Sidecars (.xmp/.aae)"
+// in the language the app shows.
+func StatsTypeSidecars() string { return In(i18n.Locale()).StatsTypeSidecars() }
+
+// StatsTypeSidecars says "Sidecars (.xmp/.aae)"
+// in the language of msgs.
+func (msgs Messages) StatsTypeSidecars() string {
+	return Catalog.Format(msgs.locale, "statsTypeSidecars", nil)
+}
+
+// StatsCameraUnknown says "Unknown Camera"
+// in the language the app shows.
+func StatsCameraUnknown() string { return In(i18n.Locale()).StatsCameraUnknown() }
+
+// StatsCameraUnknown says "Unknown Camera"
+// in the language of msgs.
+func (msgs Messages) StatsCameraUnknown() string {
+	return Catalog.Format(msgs.locale, "statsCameraUnknown", nil)
 }

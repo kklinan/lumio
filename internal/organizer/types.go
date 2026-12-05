@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"lumio/internal/metadata"
+	"lumio/internal/storage"
 )
 
 // NameFormat controls how organized filenames are formatted inside YYYY/MM/.
@@ -55,8 +56,11 @@ type Config struct {
 	SkipDuplicates        bool
 	PairLivePhotos        bool
 	WriteEXIFTime         bool // write adjusted capture time back into JPEG EXIF without re-encoding
+	ConvertHEICToJPG      bool // optionally transcode .heic/.heif to .jpg on archive
+	HEICQuality           int  // JPEG quality 50-100 (default 92)
 	DeleteDeviceOriginals bool // delete originals on Android ADB / Mounted storage after verified archive (never iOS)
 	Filter                FilterConfig
+	WebDAV                storage.WebDAVConfig
 }
 
 // SourceItem represents a discovered photo, video, or sidecar ready for planning.

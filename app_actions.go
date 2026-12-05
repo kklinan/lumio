@@ -6,17 +6,20 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
+	"lumio/internal/converter"
 	"lumio/internal/devices"
 	"lumio/internal/lantransfer"
 	"lumio/internal/metadata"
 	"lumio/internal/organizer"
 	"lumio/internal/qrcode"
+	"lumio/internal/storage"
 	"lumio/locales"
 )
 
@@ -74,22 +77,231 @@ func (a *app) setLanguage(tag string) {
 }
 
 func (a *app) persistConfig() {
+	// Sync active profile snapshot with current cfg before persisting.
+	for i := range a.profiles {
+		if a.profiles[i].ID == a.activeProfileID {
+			a.profiles[i] = profileFromConfig(a.profiles[i].ID, a.profiles[i].Name, a.cfg)
+			break
+		}
+	}
 	filterCopy := a.cfg.Filter
 	saveSettings(persistedSettings{
-		TargetDir:       a.cfg.TargetDir,
-		Format:          a.cfg.Format,
-		DirTemplate:     a.cfg.DirTemplate,
-		NameTemplate:    a.cfg.NameTemplate,
-		Filter:          &filterCopy,
-		Action:          a.cfg.Action,
-		SkipDuplicates:  a.cfg.SkipDuplicates,
-		PairLivePhotos:  a.cfg.PairLivePhotos,
-		WriteEXIFTime:   a.cfg.WriteEXIFTime,
-		AutoOrganizeLAN: a.autoOrganizeLAN,
-		ThemeMode:       a.themeMode,
-		Language:        a.language,
+		TargetDir:        a.cfg.TargetDir,
+		Format:           a.cfg.Format,
+		DirTemplate:      a.cfg.DirTemplate,
+		NameTemplate:     a.cfg.NameTemplate,
+		Filter:           &filterCopy,
+		Action:           a.cfg.Action,
+		SkipDuplicates:   a.cfg.SkipDuplicates,
+		PairLivePhotos:   a.cfg.PairLivePhotos,
+		WriteEXIFTime:    a.cfg.WriteEXIFTime,
+		ConvertHEICToJPG: a.cfg.ConvertHEICToJPG,
+		HEICQuality:      converter.ClampQuality(a.cfg.HEICQuality),
+		WebDAV:           a.cfg.WebDAV,
+		AutoOrganizeLAN:  a.autoOrganizeLAN,
+		ThemeMode:        a.themeMode,
+		Language:         a.language,
+		ActiveProfileID:      a.activeProfileID,
+		Profiles:             slices.Clone(a.profiles),
+		BuiltinPresetsSeeded: true,
 	})
 	a.syncLANDedupIndex()
+}
+
+func (a *app) applyProfileToUI(p Profile) {
+	a.activeProfileID = p.ID
+	a.cfg = p.toOrganizerConfig()
+	switch a.cfg.Format {
+	case organizer.FormatDateSeq:
+		a.formatIdx = 1
+	case organizer.FormatCustom:
+		a.formatIdx = 2
+	default:
+		a.formatIdx = 0
+	}
+	if a.cfg.Action == organizer.ActionMove {
+		a.actionIdx = 1
+	} else {
+		a.actionIdx = 0
+	}
+	if a.cfg.WebDAV.Enabled {
+		a.targetModeIdx = 1
+	} else {
+		a.targetModeIdx = 0
+	}
+	if a.cfg.Filter.MinSizeKB > 0 {
+		a.minSizeStr = strconv.FormatInt(a.cfg.Filter.MinSizeKB, 10)
+	} else {
+		a.minSizeStr = ""
+	}
+	a.heicQualityStr = strconv.Itoa(converter.ClampQuality(a.cfg.HEICQuality))
+}
+
+func (a *app) switchProfile(id string) {
+	if a.busy || id == "" || id == a.activeProfileID {
+		return
+	}
+	a.persistConfig()
+	for _, p := range a.profiles {
+		if p.ID == id {
+			a.applyProfileToUI(p)
+			if a.hasNonDefaultFilters() {
+				a.showFilters = true
+			}
+			a.persistConfig()
+			a.rebuildPlan()
+			m := a.msgs(nil)
+			a.statusIsErr = false
+			a.statusBanner = m.BannerProfileSwitched(a.profileDisplayName(p, m))
+			return
+		}
+	}
+}
+
+func (a *app) createProfile(name string) {
+	if a.busy {
+		return
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	a.persistConfig()
+	id := "prof-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	p := profileFromConfig(id, name, a.cfg)
+	a.profiles = append(a.profiles, p)
+	a.activeProfileID = id
+	a.addingProfile = false
+	a.newProfileName = ""
+	a.persistConfig()
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerProfileCreated(name)
+}
+
+func (a *app) deleteActiveProfile() {
+	if a.busy || len(a.profiles) <= 1 {
+		return
+	}
+	var deletedName string
+	kept := make([]Profile, 0, len(a.profiles)-1)
+	for _, p := range a.profiles {
+		if p.ID == a.activeProfileID {
+			deletedName = p.Name
+			continue
+		}
+		kept = append(kept, p)
+	}
+	a.profiles = kept
+	a.applyProfileToUI(a.profiles[0])
+	a.persistConfig()
+	a.rebuildPlan()
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerProfileDeleted(deletedName)
+}
+
+func (a *app) profileDisplayName(p Profile, m locales.Messages) string {
+	switch p.ID {
+	case profileIDDefault:
+		if p.Name == "" || p.Name == "Default" {
+			return m.ProfileDefaultName()
+		}
+	case profileIDCompatJPG:
+		if p.Name == "" || p.Name == "Shareable JPG" {
+			return m.ProfileCompatName()
+		}
+	case profileIDProCamera:
+		if p.Name == "" || p.Name == "Camera & Day" {
+			return m.ProfileProCameraName()
+		}
+	case profileIDHomeNAS:
+		if p.Name == "" || p.Name == "Home NAS" {
+			return m.ProfileNASName()
+		}
+	}
+	return p.Name
+}
+
+func (a *app) activeProfileName(m locales.Messages) string {
+	for _, p := range a.profiles {
+		if p.ID == a.activeProfileID {
+			return a.profileDisplayName(p, m)
+		}
+	}
+	return m.ProfileDefaultName()
+}
+
+func (a *app) activeProfileSummary(m locales.Messages) string {
+	parts := make([]string, 0, 4)
+	if a.cfg.WebDAV.Enabled {
+		parts = append(parts, m.TargetModeWebDAV())
+	} else {
+		parts = append(parts, m.TargetModeLocal())
+	}
+	switch a.cfg.Format {
+	case organizer.FormatDateSeq:
+		parts = append(parts, m.NamingDateTitle())
+	case organizer.FormatCustom:
+		parts = append(parts, a.cfg.DirTemplate)
+	default:
+		parts = append(parts, m.NamingDateTimeTitle())
+	}
+	if a.cfg.ConvertHEICToJPG {
+		parts = append(parts, "HEIC→JPG")
+	}
+	if a.hasNonDefaultFilters() {
+		if fc := a.activeFilterCount(); fc > 0 {
+			parts = append(parts, m.FilterActiveBadge(fc))
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (a *app) testWebDAVConnection() {
+	if a.testingWebDAV {
+		return
+	}
+	m := a.msgs(nil)
+	cfg := a.cfg.WebDAV
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		a.statusIsErr = true
+		a.statusBanner = m.BannerNoWebDAVURL()
+		return
+	}
+	client, err := storage.NewWebDAVClient(cfg)
+	if err != nil {
+		a.statusIsErr = true
+		a.statusBanner = m.BannerWebDAVErr(err.Error())
+		return
+	}
+	if a.win == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := client.TestConnection(ctx); err != nil {
+			a.statusIsErr = true
+			a.statusBanner = m.BannerWebDAVErr(err.Error())
+		} else {
+			a.statusIsErr = false
+			a.statusBanner = m.BannerWebDAVOK()
+		}
+		return
+	}
+	a.testingWebDAV = true
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := client.TestConnection(ctx)
+		a.updateUI(func() {
+			a.testingWebDAV = false
+			mDone := a.msgs(nil)
+			if err != nil {
+				a.statusIsErr = true
+				a.statusBanner = mDone.BannerWebDAVErr(err.Error())
+			} else {
+				a.statusIsErr = false
+				a.statusBanner = mDone.BannerWebDAVOK()
+			}
+		})
+	}()
 }
 
 func (a *app) syncLANDedupIndex() {
@@ -659,7 +871,18 @@ func (a *app) startOrganize() {
 		return
 	}
 	m := a.msgs(nil)
-	if strings.TrimSpace(a.cfg.TargetDir) == "" {
+	if msg := a.filterDateErrorText(m); msg != "" {
+		a.statusBanner = msg
+		a.statusIsErr = true
+		return
+	}
+	if a.cfg.WebDAV.Enabled {
+		if strings.TrimSpace(a.cfg.WebDAV.BaseURL) == "" {
+			a.statusBanner = m.BannerNoWebDAVURL()
+			a.statusIsErr = true
+			return
+		}
+	} else if strings.TrimSpace(a.cfg.TargetDir) == "" {
 		a.statusBanner = m.BannerNoTargetDir()
 		a.statusIsErr = true
 		return
@@ -1023,9 +1246,34 @@ func (a *app) executeUndoBatch(rec organizer.BatchRecord) {
 
 // --- Scan Filters (v1.1 Epic 3) ---
 
+func isValidFilterDate(s string) bool {
+	t, ok := organizer.ParseFilterDate(s)
+	return ok && !t.IsZero()
+}
+
+func (a *app) filterDateErrorText(m locales.Messages) string {
+	switch organizer.ValidateFilterDates(a.cfg.Filter) {
+	case organizer.FilterDateInvalidFrom:
+		return m.FilterDateInvalidFrom()
+	case organizer.FilterDateInvalidTo:
+		return m.FilterDateInvalidTo()
+	case organizer.FilterDateRangeReversed:
+		return m.FilterDateRangeErr()
+	default:
+		return ""
+	}
+}
+
+func (a *app) hasNonDefaultFilters() bool {
+	return a.cfg.Filter != organizer.DefaultFilterConfig()
+}
+
 func (a *app) activeFilterCount() int {
 	f := a.cfg.Filter
 	n := 0
+	if f.SkipMacOSBundles {
+		n++
+	}
 	if f.ExcludeTIFF {
 		n++
 	}
@@ -1038,10 +1286,10 @@ func (a *app) activeFilterCount() int {
 	if f.MinSizeKB > 0 {
 		n++
 	}
-	if strings.TrimSpace(f.DateFrom) != "" {
+	if isValidFilterDate(f.DateFrom) {
 		n++
 	}
-	if strings.TrimSpace(f.DateTo) != "" {
+	if isValidFilterDate(f.DateTo) {
 		n++
 	}
 	return n

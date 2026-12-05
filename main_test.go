@@ -60,6 +60,8 @@ func TestLumioNativeUIView(t *testing.T) {
 	}
 
 	// Switch naming format to 年月日 + 序号 and verify live plan update
+	a.leftScroll.Y = 120
+	tt.Frame()
 	if err := tt.Click("年月日 + 序号"); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +73,8 @@ func TestLumioNativeUIView(t *testing.T) {
 	}
 
 	// Switch to LAN QR Code tab and verify QR server starts cleanly
+	a.leftScroll.Y = 0
+	tt.Frame()
 	if err := tt.Click("扫码快传"); err != nil {
 		t.Fatal(err)
 	}
@@ -395,6 +399,8 @@ func TestV11TemplatesFiltersMultiSelectHistoryUndo(t *testing.T) {
 	a.rebuildPlanSync()
 
 	tt := ui.NewTester(a.view, 1280, 780)
+	a.leftScroll.Y = 220
+	tt.Frame()
 
 	// 1. Switch to Custom Template and verify live destination path includes camera & orig name.
 	if err := tt.Click("Custom Template"); err != nil {
@@ -408,13 +414,54 @@ func TestV11TemplatesFiltersMultiSelectHistoryUndo(t *testing.T) {
 		t.Fatalf("expected custom template output path in table, texts: %v", tt.Texts())
 	}
 
-	// 2. Enable Exclude GIF filter and verify funny.gif is filtered out live.
+	// 2. Enable Exclude GIF filter and verify funny.gif is filtered out live and filter count matches all 7 fields.
+	if got := a.activeFilterCount(); got != 1 {
+		t.Fatalf("expected default activeFilterCount=1 (SkipMacOSBundles), got %d", got)
+	}
 	a.cfg.Filter.ExcludeGIF = true
 	a.rebuildPlanSync()
 	tt.Frame()
+	if got := a.activeFilterCount(); got != 2 {
+		t.Fatalf("expected activeFilterCount=2 after ExcludeGIF=true, got %d", got)
+	}
 	if len(a.filteredPlan) != 2 {
 		t.Fatalf("expected 2 items after ExcludeGIF=true, got %d", len(a.filteredPlan))
 	}
+	// Verify all 7 filter items are counted (and invalid partial dates are not counted).
+	savedFlt := a.cfg.Filter
+	a.cfg.Filter = organizer.FilterConfig{
+		SkipMacOSBundles: true,
+		ExcludeTIFF:      true,
+		ExcludeGIF:       true,
+		SkipScreenshots:  true,
+		MinSizeKB:        50,
+		DateFrom:         "2026-01-01",
+		DateTo:           "2026-12-31",
+	}
+	if got := a.activeFilterCount(); got != 7 {
+		t.Fatalf("expected activeFilterCount=7 when all 7 filters active, got %d", got)
+	}
+	a.cfg.Filter.DateTo = "2026-" // incomplete date not yet active
+	if got := a.activeFilterCount(); got != 6 {
+		t.Fatalf("expected activeFilterCount=6 with incomplete DateTo, got %d", got)
+	}
+	a.showFilters = true
+	tt.Frame()
+	if !tt.HasText("Invalid end date") {
+		t.Fatalf("expected inline invalid end date error in filter card, texts: %v", tt.Texts())
+	}
+	a.cfg.Filter.DateFrom = "2026-12-31"
+	a.cfg.Filter.DateTo = "2026-01-01"
+	tt.Frame()
+	if !tt.HasText("Start date cannot be later than end date") {
+		t.Fatalf("expected inline reversed date range error in filter card, texts: %v", tt.Texts())
+	}
+	a.showFilters = false
+	a.cfg.Filter = organizer.FilterConfig{}
+	if got := a.activeFilterCount(); got != 0 {
+		t.Fatalf("expected activeFilterCount=0 when all filters off, got %d", got)
+	}
+	a.cfg.Filter = savedFlt
 
 	// Verify keyboard Down/Up navigation and Space preview toggle shortcuts.
 	a.showPreview = false
@@ -627,5 +674,114 @@ func TestV12SimilarPhotosAndTimeCalibrationUI(t *testing.T) {
 	}
 	if len(a.planItems) != 1 || a.planItems[0].DestRelPath != "2026/11/20261130220000001.png" {
 		t.Fatalf("expected original 2026/11 destination path restored, got %+v", a.planItems)
+	}
+}
+
+func TestV20ProfilesWebDAVHEICAndStatsDashboard(t *testing.T) {
+	prevSettings := settingsPathOverride
+	prevHistory := historyPathOverride
+	tmpData := t.TempDir()
+	settingsPathOverride = filepath.Join(tmpData, "lumio-settings.json")
+	historyPathOverride = filepath.Join(tmpData, "history", "batches.json")
+	t.Cleanup(func() {
+		settingsPathOverride = prevSettings
+		historyPathOverride = prevHistory
+	})
+
+	tmpSrc := t.TempDir()
+	tmpDst1 := filepath.Join(tmpData, "local-drive")
+	tmpDst2 := filepath.Join(tmpData, "nas-local")
+
+	f1 := filepath.Join(tmpSrc, "IMG_1001.heic")
+	f2 := filepath.Join(tmpSrc, "DSC_2002.arw")
+	f3 := filepath.Join(tmpSrc, "CLIP_3003.mp4")
+	_ = os.WriteFile(f1, []byte("heic-photo-data"), 0o644)
+	_ = os.WriteFile(f2, []byte("raw-photo-data-bytes"), 0o644)
+	_ = os.WriteFile(f3, []byte("video-data-bytes-123456"), 0o644)
+
+	tShot := time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local)
+
+	a := newApp()
+	a.language = "en"
+	if len(a.profiles) != 4 {
+		t.Fatalf("expected 4 built-in presets on fresh start, got %d", len(a.profiles))
+	}
+	a.cfg.TargetDir = tmpDst1
+	a.persistConfig()
+
+	// 1. Switch built-in presets and verify each visibly updates TargetMode / Format / Filters.
+	a.switchProfile(profileIDProCamera)
+	if a.cfg.Format != organizer.FormatCustom || a.cfg.DirTemplate != "{YYYY}/{YYYY}-{MM}-{DD}/{camera}" {
+		t.Fatalf("pro-camera preset did not apply custom template: fmt=%v dir=%q", a.cfg.Format, a.cfg.DirTemplate)
+	}
+	a.switchProfile(profileIDHomeNAS)
+	if !a.cfg.WebDAV.Enabled || a.targetModeIdx != 1 {
+		t.Fatalf("home-nas preset did not enable WebDAV mode: enabled=%v modeIdx=%d", a.cfg.WebDAV.Enabled, a.targetModeIdx)
+	}
+	a.switchProfile(profileIDCompatJPG)
+	if !a.cfg.Filter.SkipScreenshots || !a.cfg.Filter.ExcludeGIF {
+		t.Fatalf("compat-jpg preset did not enable screenshot/GIF filters: %+v", a.cfg.Filter)
+	}
+	a.switchProfile(profileIDDefault)
+
+	// 2. Create a custom profile with different TargetDir & ConvertHEICToJPG=true, switch back & forth.
+	a.createProfile("Work NAS")
+	a.cfg.TargetDir = tmpDst2
+	a.cfg.ConvertHEICToJPG = true
+	a.persistConfig()
+
+	if len(a.profiles) != 5 {
+		t.Fatalf("expected 5 profiles after createProfile, got %d", len(a.profiles))
+	}
+	a.switchProfile(profileIDDefault)
+	if a.cfg.TargetDir != tmpDst1 || a.cfg.ConvertHEICToJPG {
+		t.Fatalf("switching to default profile did not restore its settings: target=%q heic=%v", a.cfg.TargetDir, a.cfg.ConvertHEICToJPG)
+	}
+
+	// Switch back to "Work NAS" and verify HEIC previews as .jpg
+	workID := a.profiles[len(a.profiles)-1].ID
+	a.switchProfile(workID)
+	a.sourceItems = []organizer.SourceItem{
+		{
+			ID: f1, OrigName: "IMG_1001.heic", OrigExt: ".heic",
+			LocalPath: f1, Size: 15, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "HEIC EXIF", CameraLabel: "iPhone_16_Pro",
+		},
+		{
+			ID: f2, OrigName: "DSC_2002.arw", OrigExt: ".arw",
+			LocalPath: f2, Size: 20, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "EXIF", CameraLabel: "Sony_ILCE-7M4",
+		},
+		{
+			ID: f3, OrigName: "CLIP_3003.mp4", OrigExt: ".mp4",
+			LocalPath: f3, Size: 23, Kind: metadata.MediaVideo,
+			CaptureTime: tShot, TimeSource: "MP4/MOV MVHD", CameraLabel: "iPhone_16_Pro",
+		},
+	}
+	a.rebuildPlanSync()
+
+	tt := ui.NewTester(a.view, 1280, 780)
+	if !tt.HasText("2026/11/20261126094101001.jpg") {
+		t.Fatalf("expected HEIC converted preview .jpg in Work NAS profile, texts: %v", tt.Texts())
+	}
+
+	// 3. Open Album Statistics Dashboard modal and verify media type & camera breakdowns!
+	if err := tt.Click("Stats"); err != nil {
+		t.Fatalf("failed clicking Stats button: %v", err)
+	}
+	if !a.showStatsModal || !tt.HasText("Album Statistics Dashboard") {
+		t.Fatalf("expected Stats modal to open, texts: %v", tt.Texts())
+	}
+	for _, want := range []string{"By Media Type", "Top Months", "By Camera Model", "iPhone_16_Pro", "Sony_ILCE-7M4", "RAW Photos"} {
+		if !tt.HasText(want) {
+			t.Errorf("Stats modal missing expected text %q in texts: %v", want, tt.Texts())
+		}
+	}
+
+	// 4. Delete custom profile -> falls back cleanly to default profile!
+	a.showStatsModal = false
+	a.deleteActiveProfile()
+	if len(a.profiles) != 4 || a.activeProfileID != profileIDDefault {
+		t.Fatalf("expected 4 profiles and active=default after delete, got len=%d active=%q", len(a.profiles), a.activeProfileID)
 	}
 }

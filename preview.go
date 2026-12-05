@@ -136,7 +136,7 @@ func (a *app) syncPreviewPresentation(canFitInline bool) {
 	}
 
 	hasSelection := a.selectedRow >= 0 && a.selectedRow < len(a.filteredPlan)
-	wantPopup := a.showPreview && !canFitInline && hasSelection && !a.showHistoryModal && !a.showSimilarModal && !a.showTimeModal
+	wantPopup := a.showPreview && !canFitInline && hasSelection && !a.showHistoryModal && !a.showSimilarModal && !a.showTimeModal && !a.showStatsModal
 	a.previewPopupMode = wantPopup
 
 	if a.win == nil {

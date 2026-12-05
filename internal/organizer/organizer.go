@@ -15,7 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"lumio/internal/converter"
+	"lumio/internal/index"
 	"lumio/internal/metadata"
+	"lumio/internal/storage"
 	"lumio/locales"
 )
 
@@ -188,8 +191,18 @@ type targetMonthIndex struct {
 }
 
 type diskEntry struct {
-	path string
-	hash string // computed lazily only on size collision
+	path        string
+	relPath     string
+	size        int64
+	modTimeUnix int64
+	hash        string // computed lazily only on size collision (cached via ArchiveIndex)
+}
+
+func plannedExt(src SourceItem, cfg Config) string {
+	if cfg.ConvertHEICToJPG && converter.IsHEICExtension(src.OrigExt) {
+		return ".jpg"
+	}
+	return normalizeExt(src.OrigExt)
 }
 
 // BuildPlan sorts items by capture time, applies active filters, pairs Apple Live Photos if requested,
@@ -228,9 +241,22 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 	})
 
 	targetClean := strings.TrimSpace(cfg.TargetDir)
+	var archIdx *index.ArchiveIndex
+	if !cfg.WebDAV.Active() && targetClean != "" {
+		archIdx = index.Load(targetClean)
+	}
 	dirCaches := map[string]*targetMonthIndex{}
 	getDirIdx := func(relDir string) *targetMonthIndex {
 		if idx, ok := dirCaches[relDir]; ok {
+			return idx
+		}
+		if cfg.WebDAV.Active() {
+			idx := &targetMonthIndex{
+				existingNames: map[string]bool{},
+				maxSeqByPref:  map[string]int{},
+				bySize:        map[int64][]*diskEntry{},
+			}
+			dirCaches[relDir] = idx
 			return idx
 		}
 		idx := scanTargetDir(targetClean, relDir, cfg.Format)
@@ -255,11 +281,11 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 		mIdx := getDirIdx(relDir)
 
 		// Check duplicate for primary and all companions
-		primDup := cfg.SkipDuplicates && isDuplicateFile(g.primary.LocalPath, g.primary.Size, mIdx, batchBySize)
+		primDup := cfg.SkipDuplicates && isDuplicateFile(g.primary.LocalPath, g.primary.Size, mIdx, batchBySize, archIdx)
 		compDups := make([]bool, len(g.companions))
 		anyWrite := !primDup
 		for ci, comp := range g.companions {
-			dup := cfg.SkipDuplicates && isDuplicateFile(comp.item.LocalPath, comp.item.Size, mIdx, batchBySize)
+			dup := cfg.SkipDuplicates && isDuplicateFile(comp.item.LocalPath, comp.item.Size, mIdx, batchBySize, archIdx)
 			compDups[ci] = dup
 			if !dup {
 				anyWrite = true
@@ -284,7 +310,7 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 				usedInGroup := map[string]bool{}
 				conflict := false
 
-				primName := strings.ToLower(stem + normalizeExt(g.primary.OrigExt))
+				primName := strings.ToLower(stem + plannedExt(g.primary, cfg))
 				if !primDup {
 					if mIdx.existingNames[primName] {
 						conflict = true
@@ -296,7 +322,7 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 						if compDups[ci] {
 							continue
 						}
-						compName := strings.ToLower(stem + normalizeExt(comp.item.OrigExt))
+						compName := strings.ToLower(stem + plannedExt(comp.item, cfg))
 						if mIdx.existingNames[compName] || usedInGroup[compName] {
 							conflict = true
 							break
@@ -328,7 +354,7 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 		}
 
 		// Emit primary PlanItem
-		primExt := normalizeExt(g.primary.OrigExt)
+		primExt := plannedExt(g.primary, cfg)
 		primDestName := chosenStem + primExt
 		primItem := makePlanItem(g.primary, cfg.TargetDir, yearStr, monthStr, relDir, primDestName, hasCompanions, primaryCompKind, primDup)
 		if !primDup {
@@ -345,7 +371,7 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 				summary.LivePairs++
 				countedGroup = true
 			}
-			compExt := normalizeExt(comp.item.OrigExt)
+			compExt := plannedExt(comp.item, cfg)
 			compDestName := chosenStem + compExt
 			compItem := makePlanItem(comp.item, cfg.TargetDir, yearStr, monthStr, relDir, compDestName, true, comp.kind, compDups[ci])
 			if !compDups[ci] {
@@ -560,7 +586,13 @@ func scanTargetDir(targetDir, relDir string, format NameFormat) *targetMonthInde
 		info, err := e.Info()
 		if err == nil && info.Size() > 0 {
 			full := filepath.Join(dirPath, e.Name())
-			idx.bySize[info.Size()] = append(idx.bySize[info.Size()], &diskEntry{path: full})
+			rel := filepath.ToSlash(filepath.Join(filepath.FromSlash(relDir), e.Name()))
+			idx.bySize[info.Size()] = append(idx.bySize[info.Size()], &diskEntry{
+				path:        full,
+				relPath:     rel,
+				size:        info.Size(),
+				modTimeUnix: info.ModTime().Unix(),
+			})
 		}
 
 		if format == FormatCustom {
@@ -581,7 +613,7 @@ func scanTargetDir(targetDir, relDir string, format NameFormat) *targetMonthInde
 	return idx
 }
 
-func isDuplicateFile(srcPath string, srcSize int64, mIdx *targetMonthIndex, batchBySize map[int64][]diskEntry) bool {
+func isDuplicateFile(srcPath string, srcSize int64, mIdx *targetMonthIndex, batchBySize map[int64][]diskEntry, archIdx *index.ArchiveIndex) bool {
 	if srcPath == "" || srcSize <= 0 {
 		return false
 	}
@@ -601,7 +633,9 @@ func isDuplicateFile(srcPath string, srcSize int64, mIdx *targetMonthIndex, batc
 			return true
 		}
 		if dc.hash == "" {
-			if h, err := hashFile(dc.path); err == nil {
+			if cached, ok := archIdx.LookupHash(dc.relPath, dc.size, dc.modTimeUnix); ok {
+				dc.hash = cached
+			} else if h, err := hashFile(dc.path); err == nil {
 				dc.hash = h
 			} else {
 				dc.hash = "err"
@@ -650,11 +684,25 @@ func hashFile(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Execute runs the planned copy or move operations into TargetDir/YYYY/MM/.
+// Execute runs the planned copy or move operations into TargetDir (or WebDAV when enabled).
 func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(ProgressEvent)) ([]PlanItem, Summary, error) {
 	start := time.Now()
-	if strings.TrimSpace(cfg.TargetDir) == "" {
+	useWebDAV := cfg.WebDAV.Active()
+	if !useWebDAV && strings.TrimSpace(cfg.TargetDir) == "" {
 		return plan, Summary{}, errors.New(locales.ErrNoTargetDir())
+	}
+
+	var davClient *storage.WebDAVClient
+	var archIdx *index.ArchiveIndex
+	if useWebDAV {
+		var err error
+		davClient, err = storage.NewWebDAVClient(cfg.WebDAV)
+		if err != nil {
+			return plan, Summary{}, err
+		}
+	} else {
+		archIdx = index.Load(cfg.TargetDir)
+		defer func() { _ = archIdx.Save() }()
 	}
 
 	out := slices.Clone(plan)
@@ -697,6 +745,47 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 			})
 		}
 
+		convertHEIC := cfg.ConvertHEICToJPG && converter.IsHEICExtension(item.Source.OrigExt)
+
+		if useWebDAV {
+			// Remote WebDAV target archiving
+			if cfg.SkipDuplicates && !convertHEIC {
+				if exists, remoteSize, err := davClient.Exists(ctx, item.DestRelPath); err == nil && exists && remoteSize == item.Source.Size {
+					item.Status = StatusDuplicate
+					if item.Source.DeleteStaged && item.Source.LocalPath != "" {
+						_ = os.Remove(item.Source.LocalPath)
+					}
+					continue
+				}
+			}
+			uploadPath := item.Source.LocalPath
+			var tempConv string
+			if convertHEIC {
+				tempConv = filepath.Join(os.TempDir(), fmt.Sprintf("lumio-dav-%d.jpg", time.Now().UnixNano()))
+				if err := converter.ConvertHEICToJPG(item.Source.LocalPath, tempConv, cfg.HEICQuality, item.Source.CaptureTime); err != nil {
+					item.Status = StatusFailed
+					item.ErrorMsg = err.Error()
+					continue
+				}
+				uploadPath = tempConv
+			}
+			uploadErr := davClient.UploadFile(ctx, uploadPath, item.DestRelPath)
+			if tempConv != "" {
+				_ = os.Remove(tempConv)
+			}
+			if uploadErr != nil {
+				item.Status = StatusFailed
+				item.ErrorMsg = uploadErr.Error()
+				continue
+			}
+			if item.Source.DeleteStaged && item.Source.LocalPath != "" {
+				_ = os.Remove(item.Source.LocalPath)
+			}
+			item.Status = StatusDone
+			bytesDone += item.Source.Size
+			continue
+		}
+
 		destDir := filepath.Dir(item.DestFullPath)
 		if err := os.MkdirAll(destDir, 0o755); err != nil {
 			item.Status = StatusFailed
@@ -718,7 +807,12 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 
 		shouldMove := (cfg.Action == ActionMove && !item.Source.ReadOnlySrc) || item.Source.DeleteStaged
 		var err error
-		if shouldMove {
+		if convertHEIC {
+			err = converter.ConvertHEICToJPG(item.Source.LocalPath, item.DestFullPath, cfg.HEICQuality, item.Source.CaptureTime)
+			if err == nil && shouldMove && item.Source.LocalPath != "" && filepath.Clean(item.Source.LocalPath) != filepath.Clean(item.DestFullPath) {
+				_ = os.Remove(item.Source.LocalPath)
+			}
+		} else if shouldMove {
 			err = moveFileSafe(item.Source.LocalPath, item.DestFullPath, item.Source.CaptureTime)
 		} else {
 			err = copyFileAtomic(ctx, item.Source.LocalPath, item.DestFullPath, item.Source.CaptureTime)
@@ -734,8 +828,15 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 		}
 
 		// Optionally write calibrated capture time back into JPEG EXIF without re-encoding pixels.
-		if cfg.WriteEXIFTime && item.Source.TimeAdjusted && (item.Source.OrigExt == ".jpg" || item.Source.OrigExt == ".jpeg") {
+		if cfg.WriteEXIFTime && item.Source.TimeAdjusted && (item.Source.OrigExt == ".jpg" || item.Source.OrigExt == ".jpeg" || convertHEIC) {
 			_ = metadata.WriteJPEGExifDateTime(item.DestFullPath, item.Source.CaptureTime)
+		}
+
+		// Record into incremental local archive index (.lumio-index.json) for instant repeat imports.
+		if info, serr := os.Stat(item.DestFullPath); serr == nil {
+			if h, herr := hashFile(item.DestFullPath); herr == nil {
+				archIdx.Record(item.DestRelPath, info.Size(), info.ModTime().Unix(), h)
+			}
 		}
 
 		item.Status = StatusDone

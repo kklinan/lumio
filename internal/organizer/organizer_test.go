@@ -2,10 +2,18 @@ package organizer
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
+
+	"lumio/internal/index"
+	"lumio/internal/storage"
 )
 
 func writeDummyFile(t *testing.T, path, content string, mtime time.Time) {
@@ -182,6 +190,23 @@ func TestMacOSBundleSkippingAndScanFilters(t *testing.T) {
 	plan, _ := BuildPlan(items, cfg)
 	if len(plan) != 1 || plan[0].Source.OrigName != "photo.jpg" {
 		t.Fatalf("expected only photo.jpg after filters, got %+v", plan)
+	}
+
+	// Verify strict calendar & range validation for FilterConfig dates.
+	if st := ValidateFilterDates(FilterConfig{DateFrom: "2026-02-30"}); st != FilterDateInvalidFrom {
+		t.Fatalf("expected invalid start date for 2026-02-30, got %v", st)
+	}
+	if st := ValidateFilterDates(FilterConfig{DateFrom: "2026-1-5"}); st != FilterDateInvalidFrom {
+		t.Fatalf("expected strict YYYY-MM-DD check for 2026-1-5, got %v", st)
+	}
+	if st := ValidateFilterDates(FilterConfig{DateFrom: "2026-05-01", DateTo: "2026-13-01"}); st != FilterDateInvalidTo {
+		t.Fatalf("expected invalid end date for 2026-13-01, got %v", st)
+	}
+	if st := ValidateFilterDates(FilterConfig{DateFrom: "2026-12-01", DateTo: "2026-01-01"}); st != FilterDateRangeReversed {
+		t.Fatalf("expected reversed range error when DateFrom > DateTo, got %v", st)
+	}
+	if st := ValidateFilterDates(FilterConfig{DateFrom: "2026-05-01", DateTo: "2026-05-01"}); st != FilterDateOK {
+		t.Fatalf("expected same-day range to be valid, got %v", st)
 	}
 }
 
@@ -449,5 +474,98 @@ func TestTimeAdjustmentWriteEXIF(t *testing.T) {
 	info, err := os.Stat(done[0].DestFullPath)
 	if err != nil || info.Size() <= 4 {
 		t.Fatalf("expected EXIF APP1 written into archived JPEG, err=%v size=%d", err, info.Size())
+	}
+}
+
+func TestIncrementalArchiveIndexAndWebDAVExecuteAndHEICPlan(t *testing.T) {
+	// 1. Local Execute writes .lumio-index.json and repeat BuildPlan uses it for instant dedup.
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	tShot := time.Date(2026, 10, 15, 11, 20, 30, 0, time.Local)
+	p1 := filepath.Join(srcDir, "IMG_20261015_112030.jpg")
+	writeDummyFile(t, p1, "indexed-photo-payload", tShot)
+
+	items, err := ScanLocalPaths(context.Background(), []string{srcDir}, dstDir, nil)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("scan failed: err=%v len=%d", err, len(items))
+	}
+	cfg := Config{TargetDir: dstDir, Format: FormatDateTimeSeq, Action: ActionCopy, SkipDuplicates: true}
+	plan, _ := BuildPlan(items, cfg)
+	_, post, err := Execute(context.Background(), plan, cfg, nil)
+	if err != nil || post.Completed != 1 {
+		t.Fatalf("execute failed: err=%v post=%+v", err, post)
+	}
+	idx := index.Load(dstDir)
+	if idx.Count() != 1 {
+		t.Fatalf("expected .lumio-index.json to contain 1 entry after execute, got %d", idx.Count())
+	}
+	// Repeat plan must immediately detect duplicate!
+	plan2, sum2 := BuildPlan(items, cfg)
+	if sum2.Duplicates != 1 || plan2[0].Status != StatusDuplicate {
+		t.Fatalf("expected repeat BuildPlan to mark duplicate, got %+v", plan2)
+	}
+
+	// 2. HEIC -> JPG conversion mode previews .jpg destination extension in BuildPlan.
+	heicPath := filepath.Join(srcDir, "IMG_LIVE.HEIC")
+	writeDummyFile(t, heicPath, "heic-bytes", tShot)
+	heicCfg := Config{
+		TargetDir:        dstDir,
+		Format:           FormatDateTimeSeq,
+		ConvertHEICToJPG: true,
+		HEICQuality:      90,
+	}
+	heicPlan, _ := BuildPlan([]SourceItem{
+		{ID: heicPath, OrigName: "IMG_LIVE.HEIC", OrigExt: ".heic", LocalPath: heicPath, Size: 10, CaptureTime: tShot},
+	}, heicCfg)
+	if len(heicPlan) != 1 || filepath.Ext(heicPlan[0].DestName) != ".jpg" {
+		t.Fatalf("expected .jpg planned destination when ConvertHEICToJPG=true, got %+v", heicPlan)
+	}
+
+	// 3. WebDAV Execute uploads via MKCOL + PUT and skips on repeat HEAD size match.
+	var mu sync.Mutex
+	uploaded := map[string][]byte{}
+	davSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case "MKCOL":
+			w.WriteHeader(http.StatusCreated)
+		case http.MethodHead:
+			b, ok := uploaded[r.URL.Path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+			w.WriteHeader(http.StatusOK)
+		case http.MethodPut:
+			b, _ := io.ReadAll(r.Body)
+			uploaded[r.URL.Path] = b
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer davSrv.Close()
+
+	davCfg := Config{
+		Format:         FormatDateTimeSeq,
+		SkipDuplicates: true,
+		WebDAV: storage.WebDAVConfig{
+			Enabled: true,
+			BaseURL: davSrv.URL,
+			SubPath: "Archive",
+		},
+	}
+	davPlan, _ := BuildPlan(items, davCfg)
+	_, davPost, err := Execute(context.Background(), davPlan, davCfg, nil)
+	if err != nil || davPost.Completed != 1 {
+		t.Fatalf("WebDAV execute failed: err=%v post=%+v", err, davPost)
+	}
+	// Second run must skip duplicate via HEAD!
+	davPlan2, _ := BuildPlan(items, davCfg)
+	_, davPost2, err := Execute(context.Background(), davPlan2, davCfg, nil)
+	if err != nil || davPost2.Duplicates != 1 || davPost2.Completed != 0 {
+		t.Fatalf("expected WebDAV second run to skip duplicate, err=%v post=%+v", err, davPost2)
 	}
 }
