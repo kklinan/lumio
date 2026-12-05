@@ -1,10 +1,55 @@
-[English](../README.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | **한국어** | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+<div align="center">
 
-# Lumio — 크로스 플랫폼 iPhone & Android 사진 정리 도구 (v2.0)
+<h1>
+  <img src="../resources/icon.png" alt="Lumio" width="48" align="absmiddle" />
+  &nbsp;Lumio
+</h1>
 
-[github.com/egoist/mygo](https://github.com/egoist/mygo) **순수 Go 네이티브 GPU UI (`package ui`)** 로 만든 빠르고 가벼운 데스크톱 사진·동영상 정리 앱입니다. **macOS / Windows / Linux** 를 지원하며 `CGO_ENABLED=0` 및 WebView 없이 동작합니다.
+<p>
+  <a href="https://github.com/kklinan/lumio/stargazers">
+    <img src="https://img.shields.io/github/stars/kklinan/lumio?style=flat&logo=github&label=%E2%98%85&color=2563eb" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases/latest">
+    <img src="https://img.shields.io/github/v/release/kklinan/lumio?style=flat&color=22c55e" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases">
+    <img src="https://img.shields.io/github/downloads/kklinan/lumio/total?style=flat&color=16a34a" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-Pure%20Go%20Native%20UI-00ADD8?style=flat&logo=go&logoColor=white" alt="Pure Go Native UI" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3b82f6?style=flat" alt="macOS | Windows | Linux" />
+</p>
 
-![Lumio v2.0 스크린샷](screenshots/lumio.png)
+<p>
+  <a href="../README.md">English</a> &middot;
+  <a href="README.zh-Hans.md">简体中文</a> &middot;
+  <a href="README.zh-Hant.md">繁體中文</a> &middot;
+  <a href="README.ja.md">日本語</a> &middot;
+  <strong>한국어</strong> &middot;
+  <a href="README.es.md">Español</a> &middot;
+  <a href="README.fr.md">Français</a> &middot;
+  <a href="README.de.md">Deutsch</a>
+</p>
+
+<h2>모든 사진과 동영상을 촬영 날짜별로 깔끔하게 정리하세요.</h2>
+
+<p>
+  <a href="https://github.com/egoist/mygo">MyGo</a> 로 만든 순수 Go 네이티브 GPU 데스크톱 앱 — WebView 없음, 클라우드 종속 없음.<br />
+  로컬 폴더·USB 휴대폰 직결·LAN QR 전송 지원. 유사 사진 정리, HEIC 변환, NAS 동기화, 원클릭 안전 실행 취소까지.
+</p>
+
+<h3>
+  <a href="https://github.com/kklinan/lumio/releases/latest">Lumio 다운로드</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#주요-기능">기능 살펴보기 &rarr;</a>
+</h3>
+
+<br />
+
+<img src="screenshots/lumio.png" alt="Lumio v2.0 스크린샷" width="100%" />
+
+</div>
+
+---
 
 ## 주요 기능
 

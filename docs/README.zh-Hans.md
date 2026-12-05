@@ -1,10 +1,55 @@
-[English](../README.md) | **简体中文** | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+<div align="center">
 
-# Lumio — 跨平台苹果/安卓相册整理工具（v2.0）
+<h1>
+  <img src="../resources/icon.png" alt="Lumio" width="48" align="absmiddle" />
+  &nbsp;Lumio
+</h1>
 
-基于 [github.com/egoist/mygo](https://github.com/egoist/mygo) **纯 Go 原生 GPU 界面（`package ui`）** 构建的高性能轻量级桌面照片与视频整理工具，支持 **macOS / Windows / Linux**（`CGO_ENABLED=0`，零 WebView 与 JS 运行时依赖）。
+<p>
+  <a href="https://github.com/kklinan/lumio/stargazers">
+    <img src="https://img.shields.io/github/stars/kklinan/lumio?style=flat&logo=github&label=%E2%98%85&color=2563eb" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases/latest">
+    <img src="https://img.shields.io/github/v/release/kklinan/lumio?style=flat&color=22c55e" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases">
+    <img src="https://img.shields.io/github/downloads/kklinan/lumio/total?style=flat&color=16a34a" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-Pure%20Go%20Native%20UI-00ADD8?style=flat&logo=go&logoColor=white" alt="Pure Go Native UI" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3b82f6?style=flat" alt="macOS | Windows | Linux" />
+</p>
 
-![Lumio v2.0 应用界面截图](screenshots/lumio.png)
+<p>
+  <a href="../README.md">English</a> &middot;
+  <strong>简体中文</strong> &middot;
+  <a href="README.zh-Hant.md">繁體中文</a> &middot;
+  <a href="README.ja.md">日本語</a> &middot;
+  <a href="README.ko.md">한국어</a> &middot;
+  <a href="README.es.md">Español</a> &middot;
+  <a href="README.fr.md">Français</a> &middot;
+  <a href="README.de.md">Deutsch</a>
+</p>
+
+<h2>每一张照片与视频，按拍摄时间井井有条。</h2>
+
+<p>
+  基于 <a href="https://github.com/egoist/mygo">MyGo</a> 构建的纯 Go 原生 GPU 桌面相册整理工具 —— 零 WebView，无云端绑定。<br />
+  支持本地目录、USB 直连苹果/安卓手机、局域网扫码快传；智能去重、格式转换、直传 NAS 与一键安全撤销。
+</p>
+
+<h3>
+  <a href="https://github.com/kklinan/lumio/releases/latest">下载 Lumio</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#核心功能">探索功能 &rarr;</a>
+</h3>
+
+<br />
+
+<img src="screenshots/lumio.png" alt="Lumio v2.0 应用界面截图" width="100%" />
+
+</div>
+
+---
 
 ## 核心功能
 

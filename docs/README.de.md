@@ -1,10 +1,55 @@
-[English](../README.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | **Deutsch**
+<div align="center">
 
-# Lumio — Plattformübergreifender iPhone- & Android-Foto-Organizer (v2.0)
+<h1>
+  <img src="../resources/icon.png" alt="Lumio" width="48" align="absmiddle" />
+  &nbsp;Lumio
+</h1>
 
-Ein schneller, schlanker Desktop-Foto- und Video-Organizer in reinem Go auf Basis der **nativen GPU-UI (`package ui`)** von [github.com/egoist/mygo](https://github.com/egoist/mygo) für **macOS, Windows und Linux** (`CGO_ENABLED=0`, ohne WebView).
+<p>
+  <a href="https://github.com/kklinan/lumio/stargazers">
+    <img src="https://img.shields.io/github/stars/kklinan/lumio?style=flat&logo=github&label=%E2%98%85&color=2563eb" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases/latest">
+    <img src="https://img.shields.io/github/v/release/kklinan/lumio?style=flat&color=22c55e" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases">
+    <img src="https://img.shields.io/github/downloads/kklinan/lumio/total?style=flat&color=16a34a" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-Pure%20Go%20Native%20UI-00ADD8?style=flat&logo=go&logoColor=white" alt="Pure Go Native UI" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3b82f6?style=flat" alt="macOS | Windows | Linux" />
+</p>
 
-![Lumio v2.0 Screenshot](screenshots/lumio.png)
+<p>
+  <a href="../README.md">English</a> &middot;
+  <a href="README.zh-Hans.md">简体中文</a> &middot;
+  <a href="README.zh-Hant.md">繁體中文</a> &middot;
+  <a href="README.ja.md">日本語</a> &middot;
+  <a href="README.ko.md">한국어</a> &middot;
+  <a href="README.es.md">Español</a> &middot;
+  <a href="README.fr.md">Français</a> &middot;
+  <strong>Deutsch</strong>
+</p>
+
+<h2>Jedes Foto &amp; Video sauber nach Aufnahmedatum sortiert.</h2>
+
+<p>
+  Native GPU-Desktop-App in reinem Go mit <a href="https://github.com/egoist/mygo">MyGo</a> — ohne WebView, ohne Cloud-Zwang.<br />
+  Import aus lokalen Ordnern, USB-iPhone/Android oder WLAN-QR-Transfer. Duplikate entfernen, konvertieren, auf NAS sichern und mit einem Klick rückgängig machen.
+</p>
+
+<h3>
+  <a href="https://github.com/kklinan/lumio/releases/latest">Lumio herunterladen</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#hauptfunktionen">Funktionen entdecken &rarr;</a>
+</h3>
+
+<br />
+
+<img src="screenshots/lumio.png" alt="Lumio v2.0 Screenshot" width="100%" />
+
+</div>
+
+---
 
 ## Hauptfunktionen
 

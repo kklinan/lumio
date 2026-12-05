@@ -1,10 +1,55 @@
-**English** | [简体中文](docs/README.zh-Hans.md) | [繁體中文](docs/README.zh-Hant.md) | [日本語](docs/README.ja.md) | [한국어](docs/README.ko.md) | [Español](docs/README.es.md) | [Français](docs/README.fr.md) | [Deutsch](docs/README.de.md)
+<div align="center">
 
-# Lumio — Cross-Platform iPhone & Android Photo Organizer (v2.0)
+<h1>
+  <img src="resources/icon.png" alt="Lumio" width="48" align="absmiddle" />
+  &nbsp;Lumio
+</h1>
 
-A fast, lightweight, pure-Go desktop photo & video organizer built with [github.com/egoist/mygo](https://github.com/egoist/mygo) **native GPU UI (`package ui`)**, supporting **macOS**, **Windows**, and **Linux** (`CGO_ENABLED=0`, zero WebView / JS runtime dependencies).
+<p>
+  <a href="https://github.com/kklinan/lumio/stargazers">
+    <img src="https://img.shields.io/github/stars/kklinan/lumio?style=flat&logo=github&label=%E2%98%85&color=2563eb" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases/latest">
+    <img src="https://img.shields.io/github/v/release/kklinan/lumio?style=flat&color=22c55e" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases">
+    <img src="https://img.shields.io/github/downloads/kklinan/lumio/total?style=flat&color=16a34a" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-Pure%20Go%20Native%20UI-00ADD8?style=flat&logo=go&logoColor=white" alt="Pure Go Native UI" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3b82f6?style=flat" alt="macOS | Windows | Linux" />
+</p>
 
-![Lumio v2.0 Photo Organizer Screenshot](docs/screenshots/lumio.png)
+<p>
+  <strong>English</strong> &middot;
+  <a href="docs/README.zh-Hans.md">简体中文</a> &middot;
+  <a href="docs/README.zh-Hant.md">繁體中文</a> &middot;
+  <a href="docs/README.ja.md">日本語</a> &middot;
+  <a href="docs/README.ko.md">한국어</a> &middot;
+  <a href="docs/README.es.md">Español</a> &middot;
+  <a href="docs/README.fr.md">Français</a> &middot;
+  <a href="docs/README.de.md">Deutsch</a>
+</p>
+
+<h2>Every photo &amp; video, cleanly organized by capture date.</h2>
+
+<p>
+  Pure Go native GPU desktop app built with <a href="https://github.com/egoist/mygo">MyGo</a> — zero WebView, zero cloud lock-in.<br />
+  Import from local folders, USB iPhone &amp; Android, or LAN QR transfer. Dedup, convert, sync to NAS, and undo with one click.
+</p>
+
+<h3>
+  <a href="https://github.com/kklinan/lumio/releases/latest">Download Lumio</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#key-features">Explore features &rarr;</a>
+</h3>
+
+<br />
+
+<img src="docs/screenshots/lumio.png" alt="Lumio v2.0 Photo Organizer Screenshot" width="100%" />
+
+</div>
+
+---
 
 ## Key Features
 

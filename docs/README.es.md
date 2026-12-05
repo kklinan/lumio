@@ -1,10 +1,55 @@
-[English](../README.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | **Español** | [Français](README.fr.md) | [Deutsch](README.de.md)
+<div align="center">
 
-# Lumio — Organizador multiplataforma de fotos para iPhone y Android (v2.0)
+<h1>
+  <img src="../resources/icon.png" alt="Lumio" width="48" align="absmiddle" />
+  &nbsp;Lumio
+</h1>
 
-Aplicación de escritorio rápida, ligera y 100 % Go para organizar fotos y vídeos, creada con la **interfaz nativa GPU (`package ui`)** de [github.com/egoist/mygo](https://github.com/egoist/mygo), compatible con **macOS, Windows y Linux** (`CGO_ENABLED=0`, sin WebView).
+<p>
+  <a href="https://github.com/kklinan/lumio/stargazers">
+    <img src="https://img.shields.io/github/stars/kklinan/lumio?style=flat&logo=github&label=%E2%98%85&color=2563eb" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases/latest">
+    <img src="https://img.shields.io/github/v/release/kklinan/lumio?style=flat&color=22c55e" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases">
+    <img src="https://img.shields.io/github/downloads/kklinan/lumio/total?style=flat&color=16a34a" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-Pure%20Go%20Native%20UI-00ADD8?style=flat&logo=go&logoColor=white" alt="Pure Go Native UI" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3b82f6?style=flat" alt="macOS | Windows | Linux" />
+</p>
 
-![Captura de pantalla de Lumio v2.0](screenshots/lumio.png)
+<p>
+  <a href="../README.md">English</a> &middot;
+  <a href="README.zh-Hans.md">简体中文</a> &middot;
+  <a href="README.zh-Hant.md">繁體中文</a> &middot;
+  <a href="README.ja.md">日本語</a> &middot;
+  <a href="README.ko.md">한국어</a> &middot;
+  <strong>Español</strong> &middot;
+  <a href="README.fr.md">Français</a> &middot;
+  <a href="README.de.md">Deutsch</a>
+</p>
+
+<h2>Cada foto y vídeo, organizado por fecha de captura.</h2>
+
+<p>
+  Aplicación de escritorio nativa GPU en Go puro con <a href="https://github.com/egoist/mygo">MyGo</a> — sin WebView y sin nube obligatoria.<br />
+  Importa desde carpetas locales, USB iPhone/Android o transferencia QR LAN. Deduplica, convierte, sincroniza con NAS y deshaz en un clic.
+</p>
+
+<h3>
+  <a href="https://github.com/kklinan/lumio/releases/latest">Descargar Lumio</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#funciones-principales">Explorar funciones &rarr;</a>
+</h3>
+
+<br />
+
+<img src="screenshots/lumio.png" alt="Captura de pantalla de Lumio v2.0" width="100%" />
+
+</div>
+
+---
 
 ## Funciones principales
 

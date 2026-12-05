@@ -1,10 +1,55 @@
-[English](../README.md) | [简体中文](README.zh-Hans.md) | **繁體中文** | [日本語](README.ja.md) | [한국어](README.ko.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md)
+<div align="center">
 
-# Lumio — 跨平台 Apple / Android 相簿整理工具（v2.0）
+<h1>
+  <img src="../resources/icon.png" alt="Lumio" width="48" align="absmiddle" />
+  &nbsp;Lumio
+</h1>
 
-以 [github.com/egoist/mygo](https://github.com/egoist/mygo) **純 Go 原生 GPU 介面（`package ui`）** 打造的輕量高效桌面照片與影片整理工具，支援 **macOS / Windows / Linux**（`CGO_ENABLED=0`，零 WebView 與 JS 執行期依賴）。
+<p>
+  <a href="https://github.com/kklinan/lumio/stargazers">
+    <img src="https://img.shields.io/github/stars/kklinan/lumio?style=flat&logo=github&label=%E2%98%85&color=2563eb" alt="GitHub Stars" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases/latest">
+    <img src="https://img.shields.io/github/v/release/kklinan/lumio?style=flat&color=22c55e" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/kklinan/lumio/releases">
+    <img src="https://img.shields.io/github/downloads/kklinan/lumio/total?style=flat&color=16a34a" alt="Downloads" />
+  </a>
+  <img src="https://img.shields.io/badge/Go-Pure%20Go%20Native%20UI-00ADD8?style=flat&logo=go&logoColor=white" alt="Pure Go Native UI" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-3b82f6?style=flat" alt="macOS | Windows | Linux" />
+</p>
 
-![Lumio v2.0 應用程式截圖](screenshots/lumio.png)
+<p>
+  <a href="../README.md">English</a> &middot;
+  <a href="README.zh-Hans.md">简体中文</a> &middot;
+  <strong>繁體中文</strong> &middot;
+  <a href="README.ja.md">日本語</a> &middot;
+  <a href="README.ko.md">한국어</a> &middot;
+  <a href="README.es.md">Español</a> &middot;
+  <a href="README.fr.md">Français</a> &middot;
+  <a href="README.de.md">Deutsch</a>
+</p>
+
+<h2>每一張照片與影片，依拍攝時間井然有序。</h2>
+
+<p>
+  以 <a href="https://github.com/egoist/mygo">MyGo</a> 打造的純 Go 原生 GPU 桌面相簿整理工具 —— 零 WebView，無雲端鎖定。<br />
+  支援本機資料夾、USB 直連 iPhone/Android、區網掃碼快傳；智慧去重、格式轉換、直傳 NAS 與一鍵安全復原。
+</p>
+
+<h3>
+  <a href="https://github.com/kklinan/lumio/releases/latest">下載 Lumio</a>
+  &nbsp;&middot;&nbsp;
+  <a href="#核心功能">探索功能 &rarr;</a>
+</h3>
+
+<br />
+
+<img src="screenshots/lumio.png" alt="Lumio v2.0 應用程式截圖" width="100%" />
+
+</div>
+
+---
 
 ## 核心功能
 
