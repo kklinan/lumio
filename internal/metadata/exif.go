@@ -12,15 +12,22 @@ import (
 
 // ExtractJPEGDate extracts the capture timestamp from a JPEG stream's EXIF or XMP segments.
 func ExtractJPEGDate(r io.ReadSeeker) (time.Time, string, bool) {
+	t, src, _, _, ok := ExtractJPEGInfo(r)
+	return t, src, ok
+}
+
+// ExtractJPEGInfo extracts capture timestamp and camera Make/Model from JPEG EXIF or XMP segments.
+func ExtractJPEGInfo(r io.ReadSeeker) (time.Time, string, string, string, bool) {
 	var header [2]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 	if header[0] != 0xFF || header[1] != 0xD8 {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 
 	var xmpFallback time.Time
+	var camMake, camModel string
 	var buf [2]byte
 	for i := 0; i < 256; i++ {
 		if _, err := io.ReadFull(r, buf[:1]); err != nil {
@@ -33,7 +40,8 @@ func ExtractJPEGDate(r io.ReadSeeker) (time.Time, string, bool) {
 		marker := byte(0xFF)
 		for marker == 0xFF {
 			if _, err := io.ReadFull(r, buf[:1]); err != nil {
-				return returnFallback(xmpFallback, "JPEG XMP")
+				t, src, ok := returnFallback(xmpFallback, "JPEG XMP")
+				return t, src, camMake, camModel, ok
 			}
 			marker = buf[0]
 		}
@@ -61,8 +69,15 @@ func ExtractJPEGDate(r io.ReadSeeker) (time.Time, string, bool) {
 				break
 			}
 			if bytes.HasPrefix(data, []byte("Exif\x00\x00")) {
-				if t, ok := ParseTIFFDate(data[6:]); ok {
-					return t, "EXIF", true
+				t, mk, md, ok := ParseTIFFMeta(data[6:])
+				if mk != "" && camMake == "" {
+					camMake = mk
+				}
+				if md != "" && camModel == "" {
+					camModel = md
+				}
+				if ok {
+					return t, "EXIF", camMake, camModel, true
 				}
 			} else if xmpFallback.IsZero() && bytes.HasPrefix(data, []byte("http://ns.adobe.com/xap/1.0/\x00")) {
 				if t, ok := parseXMPDate(data[29:]); ok {
@@ -76,21 +91,29 @@ func ExtractJPEGDate(r io.ReadSeeker) (time.Time, string, bool) {
 			break
 		}
 	}
-	return returnFallback(xmpFallback, "JPEG XMP")
+	t, src, ok := returnFallback(xmpFallback, "JPEG XMP")
+	return t, src, camMake, camModel, ok
 }
 
 // ExtractPNGDate extracts the capture timestamp from PNG eXIf, iTXt/tEXt, or tIME chunks.
 func ExtractPNGDate(r io.ReadSeeker) (time.Time, string, bool) {
+	t, src, _, _, ok := ExtractPNGInfo(r)
+	return t, src, ok
+}
+
+// ExtractPNGInfo extracts capture timestamp and camera Make/Model from PNG chunks.
+func ExtractPNGInfo(r io.ReadSeeker) (time.Time, string, string, string, bool) {
 	var sig [8]byte
 	if _, err := io.ReadFull(r, sig[:]); err != nil {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 	if string(sig[:]) != "\x89PNG\r\n\x1a\n" {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 
 	var fallback time.Time
 	var fallbackSrc string
+	var camMake, camModel string
 	var hdr [8]byte
 	for i := 0; i < 512; i++ {
 		if _, err := io.ReadFull(r, hdr[:]); err != nil {
@@ -115,8 +138,15 @@ func ExtractPNGDate(r io.ReadSeeker) (time.Time, string, bool) {
 				if bytes.HasPrefix(tiff, []byte("Exif\x00\x00")) {
 					tiff = tiff[6:]
 				}
-				if t, ok := ParseTIFFDate(tiff); ok {
-					return t, "PNG EXIF", true
+				t, mk, md, ok := ParseTIFFMeta(tiff)
+				if mk != "" && camMake == "" {
+					camMake = mk
+				}
+				if md != "" && camModel == "" {
+					camModel = md
+				}
+				if ok {
+					return t, "PNG EXIF", camMake, camModel, true
 				}
 			case "tIME":
 				if len(data) == 7 && fallback.IsZero() {
@@ -146,20 +176,28 @@ func ExtractPNGDate(r io.ReadSeeker) (time.Time, string, bool) {
 			break
 		}
 	}
-	return returnFallback(fallback, fallbackSrc)
+	t, src, ok := returnFallback(fallback, fallbackSrc)
+	return t, src, camMake, camModel, ok
 }
 
 // ExtractWebPDate extracts the capture timestamp from a WebP RIFF container's EXIF or XMP chunk.
 func ExtractWebPDate(r io.ReadSeeker) (time.Time, string, bool) {
+	t, src, _, _, ok := ExtractWebPInfo(r)
+	return t, src, ok
+}
+
+// ExtractWebPInfo extracts capture timestamp and camera Make/Model from a WebP container.
+func ExtractWebPInfo(r io.ReadSeeker) (time.Time, string, string, string, bool) {
 	var hdr [12]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 	if string(hdr[0:4]) != "RIFF" || string(hdr[8:12]) != "WEBP" {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 
 	var xmpFallback time.Time
+	var camMake, camModel string
 	var ch [8]byte
 	for i := 0; i < 128; i++ {
 		if _, err := io.ReadFull(r, ch[:]); err != nil {
@@ -185,8 +223,15 @@ func ExtractWebPDate(r io.ReadSeeker) (time.Time, string, bool) {
 				if bytes.HasPrefix(tiff, []byte("Exif\x00\x00")) {
 					tiff = tiff[6:]
 				}
-				if t, ok := ParseTIFFDate(tiff); ok {
-					return t, "WebP EXIF", true
+				t, mk, md, ok := ParseTIFFMeta(tiff)
+				if mk != "" && camMake == "" {
+					camMake = mk
+				}
+				if md != "" && camModel == "" {
+					camModel = md
+				}
+				if ok {
+					return t, "WebP EXIF", camMake, camModel, true
 				}
 			} else if xmpFallback.IsZero() {
 				if t, ok := parseXMPDate(data); ok {
@@ -200,28 +245,42 @@ func ExtractWebPDate(r io.ReadSeeker) (time.Time, string, bool) {
 			break
 		}
 	}
-	return returnFallback(xmpFallback, "WebP XMP")
+	t, src, ok := returnFallback(xmpFallback, "WebP XMP")
+	return t, src, camMake, camModel, ok
 }
 
 // ExtractTIFFStreamDate reads up to 4MB from a TIFF/DNG/RAW file to extract EXIF timestamps.
 func ExtractTIFFStreamDate(r io.ReadSeeker) (time.Time, string, bool) {
+	t, src, _, _, ok := ExtractTIFFStreamInfo(r)
+	return t, src, ok
+}
+
+// ExtractTIFFStreamInfo reads up to 4MB from TIFF/DNG/RAW to extract date and camera Make/Model.
+func ExtractTIFFStreamInfo(r io.ReadSeeker) (time.Time, string, string, string, bool) {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 	buf, err := io.ReadAll(io.LimitReader(r, 4*1024*1024))
 	if err != nil || len(buf) < 8 {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
-	if t, ok := ParseTIFFDate(buf); ok {
-		return t, "TIFF/RAW EXIF", true
+	t, mk, md, ok := ParseTIFFMeta(buf)
+	if ok {
+		return t, "TIFF/RAW EXIF", mk, md, true
 	}
-	return time.Time{}, "", false
+	return time.Time{}, "", mk, md, false
 }
 
 // ParseTIFFDate parses a raw TIFF header ("II*\0" or "MM\0*") and extracts EXIF capture dates.
 func ParseTIFFDate(data []byte) (time.Time, bool) {
+	t, _, _, ok := ParseTIFFMeta(data)
+	return t, ok
+}
+
+// ParseTIFFMeta parses a raw TIFF header and extracts EXIF capture dates plus Make/Model.
+func ParseTIFFMeta(data []byte) (time.Time, string, string, bool) {
 	if len(data) < 8 {
-		return time.Time{}, false
+		return time.Time{}, "", "", false
 	}
 	var bo binary.ByteOrder
 	switch string(data[0:2]) {
@@ -230,11 +289,11 @@ func ParseTIFFDate(data []byte) (time.Time, bool) {
 	case "MM":
 		bo = binary.BigEndian
 	default:
-		return time.Time{}, false
+		return time.Time{}, "", "", false
 	}
 	magic := bo.Uint16(data[2:4])
 	if magic != 0x002A && magic != 0x0055 { // 0x0055 is Panasonic RW2
-		return time.Time{}, false
+		return time.Time{}, "", "", false
 	}
 
 	ifd0Offset := int(bo.Uint32(data[4:8]))
@@ -242,6 +301,7 @@ func ParseTIFFDate(data []byte) (time.Time, bool) {
 		dateOrig, dateDig, dateMod       string
 		offsetOrig, offsetDig, offsetMod string
 		subSecOrig, subSecDig, subSecMod string
+		camMake, camModel                string
 		exifIFDOffset                    int
 	)
 
@@ -261,6 +321,14 @@ func ParseTIFFDate(data []byte) (time.Time, bool) {
 			valBytes := data[pos+8 : pos+12]
 
 			switch tag {
+			case 0x010F: // Make
+				if !isExifSub && camMake == "" {
+					camMake = readTIFFASCII(data, bo, typ, num, valBytes)
+				}
+			case 0x0110: // Model
+				if !isExifSub && camModel == "" {
+					camModel = readTIFFASCII(data, bo, typ, num, valBytes)
+				}
 			case 0x8769: // ExifIFDPointer
 				if !isExifSub && (typ == 4 || typ == 3) {
 					if typ == 4 {
@@ -306,10 +374,10 @@ func ParseTIFFDate(data []byte) (time.Time, bool) {
 
 	for _, c := range candidates {
 		if t, ok := parseExifDateString(c.dt, c.tz, c.sub); ok {
-			return t, true
+			return t, camMake, camModel, true
 		}
 	}
-	return time.Time{}, false
+	return time.Time{}, camMake, camModel, false
 }
 
 func readTIFFASCII(data []byte, bo binary.ByteOrder, typ uint16, count int, valBytes []byte) string {

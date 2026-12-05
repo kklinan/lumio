@@ -86,14 +86,21 @@ func readBoxes(r io.ReadSeeker, start, end int64) ([]isoBox, error) {
 
 // ExtractHEIFDate extracts the EXIF capture timestamp from HEIC/HEIF/AVIF containers.
 func ExtractHEIFDate(r io.ReadSeeker, fileSize int64) (time.Time, string, bool) {
+	t, src, _, _, ok := ExtractHEIFInfo(r, fileSize)
+	return t, src, ok
+}
+
+// ExtractHEIFInfo extracts EXIF capture timestamp and camera Make/Model from HEIC/HEIF/AVIF.
+func ExtractHEIFInfo(r io.ReadSeeker, fileSize int64) (time.Time, string, string, string, bool) {
 	if fileSize <= 16 {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 	topBoxes, err := readBoxes(r, 0, fileSize)
 	if err != nil {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 
+	var camMake, camModel string
 	for _, b := range topBoxes {
 		if b.typ != "meta" || b.payloadSize < 4 {
 			continue
@@ -148,19 +155,33 @@ func ExtractHEIFDate(r io.ReadSeeker, fileSize int64) (time.Time, string, bool) 
 				if bytes.HasPrefix(candidate, []byte("Exif\x00\x00")) {
 					candidate = candidate[6:]
 				}
-				if t, ok := ParseTIFFDate(candidate); ok {
-					return t, "HEIC EXIF", true
+				t, mk, md, ok := ParseTIFFMeta(candidate)
+				if mk != "" && camMake == "" {
+					camMake = mk
+				}
+				if md != "" && camModel == "" {
+					camModel = md
+				}
+				if ok {
+					return t, "HEIC EXIF", camMake, camModel, true
 				}
 			}
 			// Fallback: search for "Exif\x00\x00" or TIFF magic near start of item.
 			if idx := bytes.Index(raw[:min(len(raw), 64)], []byte("Exif\x00\x00")); idx >= 0 {
-				if t, ok := ParseTIFFDate(raw[idx+6:]); ok {
-					return t, "HEIC EXIF", true
+				t, mk, md, ok := ParseTIFFMeta(raw[idx+6:])
+				if mk != "" && camMake == "" {
+					camMake = mk
+				}
+				if md != "" && camModel == "" {
+					camModel = md
+				}
+				if ok {
+					return t, "HEIC EXIF", camMake, camModel, true
 				}
 			}
 		}
 	}
-	return time.Time{}, "", false
+	return time.Time{}, "", camMake, camModel, false
 }
 
 type heifExtent struct {
@@ -394,15 +415,22 @@ func readBoxBytes(r io.ReadSeeker, b isoBox) ([]byte, error) {
 
 // ExtractVideoDate extracts capture timestamps from MP4/MOV/M4V/3GP containers.
 func ExtractVideoDate(r io.ReadSeeker, fileSize int64) (time.Time, string, bool) {
+	t, src, _, _, ok := ExtractVideoInfo(r, fileSize)
+	return t, src, ok
+}
+
+// ExtractVideoInfo extracts capture timestamp and camera Make/Model from MP4/MOV/M4V/3GP.
+func ExtractVideoInfo(r io.ReadSeeker, fileSize int64) (time.Time, string, string, string, bool) {
 	if fileSize <= 16 {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 	topBoxes, err := readBoxes(r, 0, fileSize)
 	if err != nil {
-		return time.Time{}, "", false
+		return time.Time{}, "", "", "", false
 	}
 
 	var mvhdFallback time.Time
+	var camMake, camModel string
 	for _, b := range topBoxes {
 		if b.typ != "moov" {
 			continue
@@ -415,12 +443,19 @@ func ExtractVideoDate(r io.ReadSeeker, fileSize int64) (time.Time, string, bool)
 		for _, mb := range moovChildren {
 			switch mb.typ {
 			case "meta":
-				if t, ok := parseQuickTimeMetaDate(r, mb); ok {
-					return t, "QuickTime Metadata", true
+				t, mk, md, ok := parseQuickTimeMetaInfo(r, mb)
+				if mk != "" && camMake == "" {
+					camMake = mk
+				}
+				if md != "" && camModel == "" {
+					camModel = md
+				}
+				if ok {
+					return t, "QuickTime Metadata", camMake, camModel, true
 				}
 			case "udta":
 				if t, ok := parseQuickTimeUdtaDate(r, mb); ok {
-					return t, "QuickTime UDTA", true
+					return t, "QuickTime UDTA", camMake, camModel, true
 				}
 			case "mvhd":
 				if mvhdFallback.IsZero() {
@@ -433,14 +468,19 @@ func ExtractVideoDate(r io.ReadSeeker, fileSize int64) (time.Time, string, bool)
 	}
 
 	if !mvhdFallback.IsZero() {
-		return mvhdFallback, "MP4/MOV MVHD", true
+		return mvhdFallback, "MP4/MOV MVHD", camMake, camModel, true
 	}
-	return time.Time{}, "", false
+	return time.Time{}, "", camMake, camModel, false
 }
 
 func parseQuickTimeMetaDate(r io.ReadSeeker, metaBox isoBox) (time.Time, bool) {
+	t, _, _, ok := parseQuickTimeMetaInfo(r, metaBox)
+	return t, ok
+}
+
+func parseQuickTimeMetaInfo(r io.ReadSeeker, metaBox isoBox) (time.Time, string, string, bool) {
 	if metaBox.payloadSize < 8 || metaBox.payloadSize > 8*1024*1024 {
-		return time.Time{}, false
+		return time.Time{}, "", "", false
 	}
 	// QuickTime `meta` inside `moov` may start directly with child boxes (e.g. `hdlr`)
 	// OR have a 4-byte FullBox version+flags header depending on muxer. Try both!
@@ -458,37 +498,45 @@ func parseQuickTimeMetaDate(r io.ReadSeeker, metaBox isoBox) (time.Time, bool) {
 			}
 		}
 		if len(keysData) >= 8 && len(ilstData) >= 8 {
-			if t, ok := matchQuickTimeKeysIlst(keysData, ilstData); ok {
-				return t, true
+			t, mk, md, ok := matchQuickTimeKeysIlstInfo(keysData, ilstData)
+			if ok || mk != "" || md != "" {
+				return t, mk, md, ok
 			}
 		}
 	}
-	return time.Time{}, false
+	return time.Time{}, "", "", false
 }
 
-func matchQuickTimeKeysIlst(keysData, ilstData []byte) (time.Time, bool) {
+func matchQuickTimeKeysIlstInfo(keysData, ilstData []byte) (time.Time, string, string, bool) {
 	if len(keysData) < 8 {
-		return time.Time{}, false
+		return time.Time{}, "", "", false
 	}
 	count := int(binary.BigEndian.Uint32(keysData[4:8]))
 	pos := 8
-	targetIndex := -1
+	dateIdx, makeIdx, modelIdx := -1, -1, -1
 	for idx := 1; idx <= count && idx <= 2048 && pos+8 <= len(keysData); idx++ {
 		ksz := int(binary.BigEndian.Uint32(keysData[pos : pos+4]))
 		if ksz < 8 || pos+ksz > len(keysData) {
 			break
 		}
 		keyName := strings.ToLower(string(keysData[pos+8 : pos+ksz]))
-		if strings.Contains(keyName, "creationdate") || strings.Contains(keyName, "make.date") {
-			targetIndex = idx
-			break
+		switch {
+		case dateIdx < 1 && (strings.Contains(keyName, "creationdate") || strings.Contains(keyName, "make.date")):
+			dateIdx = idx
+		case makeIdx < 1 && (keyName == "com.apple.quicktime.make" || strings.HasSuffix(keyName, ".make")):
+			makeIdx = idx
+		case modelIdx < 1 && (keyName == "com.apple.quicktime.model" || strings.HasSuffix(keyName, ".model")):
+			modelIdx = idx
 		}
 		pos += ksz
 	}
-	if targetIndex < 1 {
-		return time.Time{}, false
+	if dateIdx < 1 && makeIdx < 1 && modelIdx < 1 {
+		return time.Time{}, "", "", false
 	}
 
+	var gotTime time.Time
+	var gotOK bool
+	var camMake, camModel string
 	ipos := 0
 	for ipos+8 <= len(ilstData) {
 		isz := int(binary.BigEndian.Uint32(ilstData[ipos : ipos+4]))
@@ -496,22 +544,32 @@ func matchQuickTimeKeysIlst(keysData, ilstData []byte) (time.Time, bool) {
 		if isz < 8 || ipos+isz > len(ilstData) {
 			break
 		}
-		if itemIdx == targetIndex {
-			valBox := ilstData[ipos+8 : ipos+isz]
-			// Inside item box is a `data` atom: [size:4]["data":4][type:4][locale:4][value...]
-			if len(valBox) >= 16 && string(valBox[4:8]) == "data" {
-				dSz := int(binary.BigEndian.Uint32(valBox[0:4]))
-				if dSz >= 16 && dSz <= len(valBox) {
-					str := strings.TrimSpace(string(valBox[16:dSz]))
-					if t, ok := parseFlexibleISODate(str); ok {
-						return t, true
+		valBox := ilstData[ipos+8 : ipos+isz]
+		if len(valBox) >= 16 && string(valBox[4:8]) == "data" {
+			dSz := int(binary.BigEndian.Uint32(valBox[0:4]))
+			if dSz >= 16 && dSz <= len(valBox) {
+				str := strings.TrimSpace(string(valBox[16:dSz]))
+				switch itemIdx {
+				case dateIdx:
+					if !gotOK {
+						if t, ok := parseFlexibleISODate(str); ok {
+							gotTime, gotOK = t, true
+						}
+					}
+				case makeIdx:
+					if camMake == "" {
+						camMake = str
+					}
+				case modelIdx:
+					if camModel == "" {
+						camModel = str
 					}
 				}
 			}
 		}
 		ipos += isz
 	}
-	return time.Time{}, false
+	return gotTime, camMake, camModel, gotOK
 }
 
 func parseQuickTimeUdtaDate(r io.ReadSeeker, udtaBox isoBox) (time.Time, bool) {

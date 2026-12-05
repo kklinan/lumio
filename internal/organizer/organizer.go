@@ -41,8 +41,14 @@ func formatSeq(seq int) string {
 	return strconv.Itoa(seq)
 }
 
-// ScanLocalPaths scans files and directories recursively for supported photos and videos.
+// ScanLocalPaths scans files and directories recursively for supported photos and videos
+// using default filter settings (skipping macOS bundle packages).
 func ScanLocalPaths(ctx context.Context, paths []string, excludeDir string, onProgress func(ProgressEvent)) ([]SourceItem, error) {
+	return ScanLocalPathsWithFilter(ctx, paths, excludeDir, DefaultFilterConfig(), onProgress)
+}
+
+// ScanLocalPathsWithFilter scans files and directories recursively using the provided FilterConfig.
+func ScanLocalPathsWithFilter(ctx context.Context, paths []string, excludeDir string, filter FilterConfig, onProgress func(ProgressEvent)) ([]SourceItem, error) {
 	var excludeClean string
 	if strings.TrimSpace(excludeDir) != "" {
 		if abs, err := filepath.Abs(excludeDir); err == nil {
@@ -83,7 +89,7 @@ func ScanLocalPaths(ctx context.Context, paths []string, excludeDir string, onPr
 			}
 			cleanP := filepath.Clean(p)
 			if d.IsDir() {
-				if cleanP != absRoot && shouldSkipDir(d.Name(), cleanP, excludeClean) {
+				if cleanP != absRoot && shouldSkipDir(d.Name(), cleanP, excludeClean, filter.SkipMacOSBundles) {
 					return filepath.SkipDir
 				}
 				return nil
@@ -118,16 +124,21 @@ func ScanLocalPaths(ctx context.Context, paths []string, excludeDir string, onPr
 		}
 		ext := strings.ToLower(filepath.Ext(fp))
 		items = append(items, SourceItem{
-			ID:            fp,
-			OrigName:      filepath.Base(fp),
-			OrigExt:       ext,
-			SourceGroup:   filepath.Dir(fp),
-			LocalPath:     fp,
-			DisplaySource: fp,
-			Size:          info.Size(),
-			Kind:          metaRes.Kind,
-			CaptureTime:   metaRes.CaptureTime,
-			TimeSource:    metaRes.Source,
+			ID:                fp,
+			OrigName:          filepath.Base(fp),
+			OrigExt:           ext,
+			SourceGroup:       filepath.Dir(fp),
+			LocalPath:         fp,
+			DisplaySource:     fp,
+			Size:              info.Size(),
+			Kind:              metaRes.Kind,
+			CaptureTime:       metaRes.CaptureTime,
+			TimeSource:        metaRes.Source,
+			CameraMake:        metaRes.CameraMake,
+			CameraModel:       metaRes.CameraModel,
+			CameraLabel:       metadata.FormatCameraName(metaRes.CameraMake, metaRes.CameraModel),
+			MotionPhoto:       metaRes.MotionPhoto,
+			MotionVideoOffset: metaRes.MotionVideoOffset,
 		})
 		if onProgress != nil && (i%15 == 0 || i == total-1) {
 			onProgress(ProgressEvent{
@@ -141,12 +152,15 @@ func ScanLocalPaths(ctx context.Context, paths []string, excludeDir string, onPr
 	return items, nil
 }
 
-func shouldSkipDir(name, fullPath, excludeClean string) bool {
+func shouldSkipDir(name, fullPath, excludeClean string, skipBundles bool) bool {
 	if excludeClean != "" && strings.EqualFold(fullPath, excludeClean) {
 		return true
 	}
 	lower := strings.ToLower(name)
 	if strings.HasPrefix(lower, ".") {
+		return true
+	}
+	if skipBundles && isMacOSBundleDir(name) {
 		return true
 	}
 	switch lower {
@@ -156,9 +170,14 @@ func shouldSkipDir(name, fullPath, excludeClean string) bool {
 	return false
 }
 
+type pairedCompanion struct {
+	item SourceItem
+	kind string // "live", "raw_jpg", "sidecar"
+}
+
 type mediaGroup struct {
 	primary    SourceItem
-	companion  *SourceItem // optional Live Photo .mov companion
+	companions []pairedCompanion // optional Live Photo .mov, RAW+JPG pair, and .xmp/.aae sidecars
 	captureKey time.Time
 }
 
@@ -173,18 +192,25 @@ type diskEntry struct {
 	hash string // computed lazily only on size collision
 }
 
-// BuildPlan sorts items by capture time, pairs Apple Live Photos if requested,
+// BuildPlan sorts items by capture time, applies active filters, pairs Apple Live Photos if requested,
 // checks target directories for duplicates & existing sequence numbers, and computes destination paths.
 func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 	var summary Summary
-	if len(items) == 0 {
+	filtered := FilterItems(items, cfg.Filter)
+	if len(filtered) == 0 {
 		return nil, summary
 	}
-	if cfg.Format != FormatDateSeq && cfg.Format != FormatDateTimeSeq {
+	if cfg.Format != FormatDateSeq && cfg.Format != FormatDateTimeSeq && cfg.Format != FormatCustom {
 		cfg.Format = FormatDateTimeSeq
 	}
+	if cfg.Format == FormatCustom {
+		if ValidateTemplates(cfg.DirTemplate, cfg.NameTemplate) != nil {
+			cfg.DirTemplate = DefaultDirTemplate
+			cfg.NameTemplate = DefaultNameTemplate
+		}
+	}
 
-	groups := groupLivePhotos(items, cfg.PairLivePhotos)
+	groups := groupLivePhotos(filtered, cfg.PairLivePhotos)
 
 	// Sort all groups chronologically by CaptureTime (with deterministic tie-breakers).
 	slices.SortFunc(groups, func(a, b mediaGroup) int {
@@ -202,75 +228,109 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 	})
 
 	targetClean := strings.TrimSpace(cfg.TargetDir)
-	monthCaches := map[string]*targetMonthIndex{}
-	getMonthIdx := func(yearStr, monthStr string) *targetMonthIndex {
-		key := yearStr + "/" + monthStr
-		if idx, ok := monthCaches[key]; ok {
+	dirCaches := map[string]*targetMonthIndex{}
+	getDirIdx := func(relDir string) *targetMonthIndex {
+		if idx, ok := dirCaches[relDir]; ok {
 			return idx
 		}
-		idx := scanTargetMonth(targetClean, yearStr, monthStr, cfg.Format)
-		monthCaches[key] = idx
+		idx := scanTargetDir(targetClean, relDir, cfg.Format)
+		dirCaches[relDir] = idx
 		return idx
 	}
 
 	// Track batch-level content hashes (by size -> hash set) to deduplicate within the same import batch too.
 	batchBySize := map[int64][]diskEntry{}
-	seqCounters := map[string]int{} // monthKey + ":" + prefix -> last assigned seq
+	seqCounters := map[string]int{} // relDir + ":" + prefixKey -> last assigned seq
 
-	plan := make([]PlanItem, 0, len(items))
-	yearMonthSeen := map[string]bool{}
+	plan := make([]PlanItem, 0, len(filtered))
+	targetDirsSeen := map[string]bool{}
 
 	for _, g := range groups {
 		t := g.primary.CaptureTime.In(time.Local)
 		yearStr := t.Format("2006")
 		monthStr := t.Format("01")
-		ymKey := yearStr + "/" + monthStr
-		yearMonthSeen[ymKey] = true
+		relDir := renderRelativeDir(cfg, t, g.primary)
+		targetDirsSeen[relDir] = true
 
-		mIdx := getMonthIdx(yearStr, monthStr)
+		mIdx := getDirIdx(relDir)
 
-		// Check duplicate for primary (and companion if present)
+		// Check duplicate for primary and all companions
 		primDup := cfg.SkipDuplicates && isDuplicateFile(g.primary.LocalPath, g.primary.Size, mIdx, batchBySize)
-		compDup := false
-		if g.companion != nil {
-			compDup = cfg.SkipDuplicates && isDuplicateFile(g.companion.LocalPath, g.companion.Size, mIdx, batchBySize)
+		compDups := make([]bool, len(g.companions))
+		anyWrite := !primDup
+		for ci, comp := range g.companions {
+			dup := cfg.SkipDuplicates && isDuplicateFile(comp.item.LocalPath, comp.item.Size, mIdx, batchBySize)
+			compDups[ci] = dup
+			if !dup {
+				anyWrite = true
+			}
 		}
 
-		prefix := formatPrefix(cfg.Format, t)
-		counterKey := ymKey + ":" + prefix
+		prefixKey := renderStemCounterKey(cfg, t, g.primary)
+		counterKey := relDir + ":" + prefixKey
 		seq := seqCounters[counterKey]
-		if existingMax := mIdx.maxSeqByPref[prefix]; existingMax > seq {
-			seq = existingMax
+		if cfg.Format != FormatCustom {
+			if existingMax := mIdx.maxSeqByPref[prefixKey]; existingMax > seq {
+				seq = existingMax
+			}
 		}
 
 		// Allocate next available sequence number if at least one file in this group needs writing.
 		var chosenStem string
-		if !primDup || (g.companion != nil && !compDup) {
+		if anyWrite {
 			for {
 				seq++
-				stem := prefix + formatSeq(seq)
+				stem := renderCustomStem(cfg, t, g.primary, seq)
+				usedInGroup := map[string]bool{}
+				conflict := false
+
 				primName := strings.ToLower(stem + normalizeExt(g.primary.OrigExt))
-				if !primDup && mIdx.existingNames[primName] {
-					continue
-				}
-				if g.companion != nil && !compDup {
-					compName := strings.ToLower(stem + normalizeExt(g.companion.OrigExt))
-					if mIdx.existingNames[compName] || compName == primName {
-						continue
+				if !primDup {
+					if mIdx.existingNames[primName] {
+						conflict = true
 					}
+					usedInGroup[primName] = true
+				}
+				if !conflict {
+					for ci, comp := range g.companions {
+						if compDups[ci] {
+							continue
+						}
+						compName := strings.ToLower(stem + normalizeExt(comp.item.OrigExt))
+						if mIdx.existingNames[compName] || usedInGroup[compName] {
+							conflict = true
+							break
+						}
+						usedInGroup[compName] = true
+					}
+				}
+				if conflict {
+					continue
 				}
 				chosenStem = stem
 				break
 			}
 			seqCounters[counterKey] = seq
 		} else {
-			chosenStem = prefix + formatSeq(max(seq, 1))
+			chosenStem = renderCustomStem(cfg, t, g.primary, max(seq, 1))
+		}
+
+		hasCompanions := len(g.companions) > 0
+		primaryCompKind := ""
+		for _, comp := range g.companions {
+			if comp.kind == "live" {
+				primaryCompKind = "live"
+				break
+			}
+			if primaryCompKind == "" {
+				primaryCompKind = comp.kind
+			}
 		}
 
 		// Emit primary PlanItem
 		primExt := normalizeExt(g.primary.OrigExt)
 		primDestName := chosenStem + primExt
-		primItem := makePlanItem(g.primary, cfg.TargetDir, yearStr, monthStr, primDestName, g.companion != nil, primDup)
+		primItem := makePlanItem(g.primary, cfg.TargetDir, yearStr, monthStr, relDir, primDestName, hasCompanions, primaryCompKind, primDup)
 		if !primDup {
 			mIdx.existingNames[strings.ToLower(primDestName)] = true
 			recordBatchFile(g.primary.LocalPath, g.primary.Size, batchBySize)
@@ -278,27 +338,31 @@ func BuildPlan(items []SourceItem, cfg Config) ([]PlanItem, Summary) {
 		plan = append(plan, primItem)
 		accumulateSummary(&summary, primItem)
 
-		// Emit companion Live Photo video PlanItem
-		if g.companion != nil {
-			summary.LivePairs++
-			compExt := normalizeExt(g.companion.OrigExt)
+		// Emit companion PlanItems (Live Photo .mov, RAW+JPG pair, .xmp/.aae sidecars)
+		countedGroup := false
+		for ci, comp := range g.companions {
+			if !countedGroup {
+				summary.LivePairs++
+				countedGroup = true
+			}
+			compExt := normalizeExt(comp.item.OrigExt)
 			compDestName := chosenStem + compExt
-			compItem := makePlanItem(*g.companion, cfg.TargetDir, yearStr, monthStr, compDestName, true, compDup)
-			if !compDup {
+			compItem := makePlanItem(comp.item, cfg.TargetDir, yearStr, monthStr, relDir, compDestName, true, comp.kind, compDups[ci])
+			if !compDups[ci] {
 				mIdx.existingNames[strings.ToLower(compDestName)] = true
-				recordBatchFile(g.companion.LocalPath, g.companion.Size, batchBySize)
+				recordBatchFile(comp.item.LocalPath, comp.item.Size, batchBySize)
 			}
 			plan = append(plan, compItem)
 			accumulateSummary(&summary, compItem)
 		}
 	}
 
-	summary.YearMonths = len(yearMonthSeen)
+	summary.YearMonths = len(targetDirsSeen)
 	return plan, summary
 }
 
-func makePlanItem(src SourceItem, targetDir, yearStr, monthStr, destName string, paired, isDup bool) PlanItem {
-	relPath := filepath.Join(yearStr, monthStr, destName)
+func makePlanItem(src SourceItem, targetDir, yearStr, monthStr, destDirRel, destName string, paired bool, compKind string, isDup bool) PlanItem {
+	relPath := filepath.Join(filepath.FromSlash(destDirRel), destName)
 	var fullPath string
 	if strings.TrimSpace(targetDir) != "" {
 		fullPath = filepath.Join(targetDir, relPath)
@@ -310,23 +374,26 @@ func makePlanItem(src SourceItem, targetDir, yearStr, monthStr, destName string,
 		status = StatusDuplicate
 	}
 	return PlanItem{
-		Source:       src,
-		YearDir:      yearStr,
-		MonthDir:     monthStr,
-		DestName:     destName,
-		DestRelPath:  filepath.ToSlash(relPath),
-		DestFullPath: fullPath,
-		PairedLive:   paired,
-		Status:       status,
+		Source:        src,
+		YearDir:       yearStr,
+		MonthDir:      monthStr,
+		DestDirRel:    destDirRel,
+		DestName:      destName,
+		DestRelPath:   filepath.ToSlash(relPath),
+		DestFullPath:  fullPath,
+		PairedLive:    paired,
+		CompanionKind: compKind,
+		Status:        status,
 	}
 }
 
 func accumulateSummary(s *Summary, item PlanItem) {
 	s.Total++
 	s.TotalBytes += item.Source.Size
-	if item.Source.Kind == metadata.MediaVideo {
+	switch item.Source.Kind {
+	case metadata.MediaVideo:
 		s.Videos++
-	} else {
+	case metadata.MediaPhoto:
 		s.Photos++
 	}
 	if item.Status == StatusDuplicate {
@@ -334,6 +401,23 @@ func accumulateSummary(s *Summary, item PlanItem) {
 	} else {
 		s.Planned++
 	}
+}
+
+func normalizeCompanionStem(origName string) string {
+	lower := strings.ToLower(origName)
+	ext := filepath.Ext(lower)
+	stem := strings.TrimSuffix(lower, ext)
+	// Support double-extension XMP sidecars such as DSC0001.ARW.xmp or IMG_0001.JPG.xmp
+	if ext == ".xmp" || ext == ".aae" {
+		if innerExt := filepath.Ext(stem); innerExt != "" && metadata.ClassifyExtension("x"+innerExt) != metadata.MediaUnknown {
+			stem = strings.TrimSuffix(stem, innerExt)
+		}
+	}
+	// Normalize Apple edited IMG_E1234 -> img_1234 so IMG_E1234.HEIC pairs with IMG_1234.AAE / IMG_1234.MOV.
+	if strings.HasPrefix(stem, "img_e") && len(stem) > 5 && isAllDigits(stem[5:]) {
+		stem = "img_" + stem[5:]
+	}
+	return stem
 }
 
 func groupLivePhotos(items []SourceItem, enable bool) []mediaGroup {
@@ -345,22 +429,51 @@ func groupLivePhotos(items []SourceItem, enable bool) []mediaGroup {
 		return groups
 	}
 
-	// Index candidate photos by (sourceGroup, lowerStem)
+	// Group by (sourceGroup, normalizedStem) supporting:
+	// 1. Apple Live Photos (.heic/.jpg + .mov)
+	// 2. Camera RAW + JPEG/HEIC pairs (e.g. DSC001.ARW + DSC001.JPG)
+	// 3. Sidecar files (.xmp / .aae) attached to their parent photo or video
 	type key struct {
 		dir  string
 		stem string
 	}
 	photoIdx := map[key]int{}
+	videoIdx := map[key]int{}
 	groups := make([]mediaGroup, 0, len(items))
-	pairedVideoIDs := map[string]bool{}
 
-	// First pass: collect photos that can anchor a Live Photo pair (.heic, .heif, .jpg, .jpeg)
-	for _, it := range items {
-		if it.Kind != metadata.MediaPhoto {
-			continue
+	hasExtInGroup := func(g *mediaGroup, ext string) bool {
+		if strings.EqualFold(g.primary.OrigExt, ext) {
+			return true
 		}
-		stem := strings.ToLower(strings.TrimSuffix(it.OrigName, filepath.Ext(it.OrigName)))
-		k := key{dir: strings.ToLower(it.SourceGroup), stem: stem}
+		for _, c := range g.companions {
+			if strings.EqualFold(c.item.OrigExt, ext) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Pass 1: Collect RAW photos first as highest-priority anchors, then standard photos (pairing RAW+JPG when same stem).
+	var rawPhotos, stdPhotos, videos, sidecars []SourceItem
+	for _, it := range items {
+		switch it.Kind {
+		case metadata.MediaPhoto:
+			if metadata.IsRAWExtension(it.OrigName) {
+				rawPhotos = append(rawPhotos, it)
+			} else {
+				stdPhotos = append(stdPhotos, it)
+			}
+		case metadata.MediaVideo:
+			videos = append(videos, it)
+		case metadata.MediaSidecar:
+			sidecars = append(sidecars, it)
+		default:
+			stdPhotos = append(stdPhotos, it)
+		}
+	}
+
+	for _, it := range rawPhotos {
+		k := key{dir: strings.ToLower(it.SourceGroup), stem: normalizeCompanionStem(it.OrigName)}
 		gIdx := len(groups)
 		groups = append(groups, mediaGroup{primary: it, captureKey: it.CaptureTime})
 		if _, exists := photoIdx[k]; !exists {
@@ -368,33 +481,56 @@ func groupLivePhotos(items []SourceItem, enable bool) []mediaGroup {
 		}
 	}
 
-	// Second pass: match .mov companions (<= 80 MB) with matching stem in same directory
-	for _, it := range items {
-		if it.Kind != metadata.MediaVideo {
+	for _, it := range stdPhotos {
+		k := key{dir: strings.ToLower(it.SourceGroup), stem: normalizeCompanionStem(it.OrigName)}
+		if gIdx, ok := photoIdx[k]; ok && metadata.IsRAWExtension(groups[gIdx].primary.OrigName) && !hasExtInGroup(&groups[gIdx], it.OrigExt) {
+			groups[gIdx].companions = append(groups[gIdx].companions, pairedCompanion{item: it, kind: "raw_jpg"})
 			continue
 		}
+		gIdx := len(groups)
+		groups = append(groups, mediaGroup{primary: it, captureKey: it.CaptureTime})
+		if _, exists := photoIdx[k]; !exists {
+			photoIdx[k] = gIdx
+		}
+	}
+
+	// Pass 2: Match Live Photo .mov companions (<= 80 MB) with matching stem in same directory.
+	for _, it := range videos {
+		k := key{dir: strings.ToLower(it.SourceGroup), stem: normalizeCompanionStem(it.OrigName)}
 		if it.OrigExt == ".mov" && it.Size <= 80*1024*1024 {
-			stem := strings.ToLower(strings.TrimSuffix(it.OrigName, filepath.Ext(it.OrigName)))
-			k := key{dir: strings.ToLower(it.SourceGroup), stem: stem}
-			if gIdx, ok := photoIdx[k]; ok && groups[gIdx].companion == nil {
+			if gIdx, ok := photoIdx[k]; ok && !hasExtInGroup(&groups[gIdx], it.OrigExt) {
 				diff := groups[gIdx].primary.CaptureTime.Sub(it.CaptureTime).Abs()
-				// Allow match if within 2 minutes or if video fell back to non-EXIF timestamp
 				if diff <= 2*time.Minute || !strings.Contains(it.TimeSource, "QuickTime") {
-					compCopy := it
-					groups[gIdx].companion = &compCopy
-					pairedVideoIDs[it.ID] = true
+					groups[gIdx].companions = append(groups[gIdx].companions, pairedCompanion{item: it, kind: "live"})
 					continue
 				}
 			}
 		}
+		gIdx := len(groups)
+		groups = append(groups, mediaGroup{primary: it, captureKey: it.CaptureTime})
+		if _, exists := videoIdx[k]; !exists {
+			videoIdx[k] = gIdx
+		}
+	}
+
+	// Pass 3: Attach .xmp / .aae sidecars to matching photo or video group; keep orphans standalone so nothing is lost.
+	for _, it := range sidecars {
+		k := key{dir: strings.ToLower(it.SourceGroup), stem: normalizeCompanionStem(it.OrigName)}
+		if gIdx, ok := photoIdx[k]; ok && !hasExtInGroup(&groups[gIdx], it.OrigExt) {
+			groups[gIdx].companions = append(groups[gIdx].companions, pairedCompanion{item: it, kind: "sidecar"})
+			continue
+		}
+		if gIdx, ok := videoIdx[k]; ok && !hasExtInGroup(&groups[gIdx], it.OrigExt) {
+			groups[gIdx].companions = append(groups[gIdx].companions, pairedCompanion{item: it, kind: "sidecar"})
+			continue
+		}
 		groups = append(groups, mediaGroup{primary: it, captureKey: it.CaptureTime})
 	}
 
-	_ = pairedVideoIDs
 	return groups
 }
 
-func scanTargetMonth(targetDir, yearStr, monthStr string, format NameFormat) *targetMonthIndex {
+func scanTargetDir(targetDir, relDir string, format NameFormat) *targetMonthIndex {
 	idx := &targetMonthIndex{
 		existingNames: map[string]bool{},
 		maxSeqByPref:  map[string]int{},
@@ -403,8 +539,8 @@ func scanTargetMonth(targetDir, yearStr, monthStr string, format NameFormat) *ta
 	if targetDir == "" {
 		return idx
 	}
-	monthPath := filepath.Join(targetDir, yearStr, monthStr)
-	entries, err := os.ReadDir(monthPath)
+	dirPath := filepath.Join(targetDir, filepath.FromSlash(relDir))
+	entries, err := os.ReadDir(dirPath)
 	if err != nil {
 		return idx
 	}
@@ -423,10 +559,13 @@ func scanTargetMonth(targetDir, yearStr, monthStr string, format NameFormat) *ta
 
 		info, err := e.Info()
 		if err == nil && info.Size() > 0 {
-			full := filepath.Join(monthPath, e.Name())
+			full := filepath.Join(dirPath, e.Name())
 			idx.bySize[info.Size()] = append(idx.bySize[info.Size()], &diskEntry{path: full})
 		}
 
+		if format == FormatCustom {
+			continue
+		}
 		stem := strings.TrimSuffix(e.Name(), filepath.Ext(e.Name()))
 		// For FormatDateSeq (8-digit date), avoid treating 17-digit YYYYMMDDHHmmss001 stems as 9-digit sequence numbers.
 		if len(stem) > prefixLen && (format != FormatDateSeq || len(stem) <= 13) {
@@ -570,7 +709,11 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 		if finalDest != item.DestFullPath {
 			item.DestFullPath = finalDest
 			item.DestName = filepath.Base(finalDest)
-			item.DestRelPath = filepath.ToSlash(filepath.Join(item.YearDir, item.MonthDir, item.DestName))
+			dirRel := item.DestDirRel
+			if dirRel == "" {
+				dirRel = item.YearDir + "/" + item.MonthDir
+			}
+			item.DestRelPath = filepath.ToSlash(filepath.Join(filepath.FromSlash(dirRel), item.DestName))
 		}
 
 		shouldMove := (cfg.Action == ActionMove && !item.Source.ReadOnlySrc) || item.Source.DeleteStaged
@@ -588,6 +731,11 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 				_ = os.Remove(item.Source.LocalPath)
 			}
 			continue
+		}
+
+		// Optionally write calibrated capture time back into JPEG EXIF without re-encoding pixels.
+		if cfg.WriteEXIFTime && item.Source.TimeAdjusted && (item.Source.OrigExt == ".jpg" || item.Source.OrigExt == ".jpeg") {
+			_ = metadata.WriteJPEGExifDateTime(item.DestFullPath, item.Source.CaptureTime)
 		}
 
 		item.Status = StatusDone
@@ -610,15 +758,21 @@ func Execute(ctx context.Context, plan []PlanItem, cfg Config, onProgress func(P
 func computePostSummary(plan []PlanItem, elapsed time.Duration) Summary {
 	var s Summary
 	ym := map[string]bool{}
+	pairedStems := map[string]bool{}
 	for _, it := range plan {
 		s.Total++
 		s.TotalBytes += it.Source.Size
-		if it.Source.Kind == metadata.MediaVideo {
+		switch it.Source.Kind {
+		case metadata.MediaVideo:
 			s.Videos++
-		} else {
+		case metadata.MediaPhoto:
 			s.Photos++
 		}
-		ym[it.YearDir+"/"+it.MonthDir] = true
+		dirKey := it.DestDirRel
+		if dirKey == "" {
+			dirKey = it.YearDir + "/" + it.MonthDir
+		}
+		ym[dirKey] = true
 		switch it.Status {
 		case StatusDone:
 			s.Completed++
@@ -631,10 +785,12 @@ func computePostSummary(plan []PlanItem, elapsed time.Duration) Summary {
 		case StatusPending:
 			s.Planned++
 		}
-		if it.PairedLive && it.Source.Kind == metadata.MediaVideo {
-			s.LivePairs++
+		if it.PairedLive {
+			stem := strings.TrimSuffix(it.DestName, filepath.Ext(it.DestName))
+			pairedStems[dirKey+"/"+stem] = true
 		}
 	}
+	s.LivePairs = len(pairedStems)
 	s.YearMonths = len(ym)
 	s.Elapsed = elapsed
 	return s

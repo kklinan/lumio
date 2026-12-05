@@ -49,6 +49,9 @@ type Server struct {
 	bytesRecv  atomic.Int64
 	receipt    OrganizeReceipt
 	onItem     func(organizer.SourceItem)
+	dupChecker func(name string, size int64, quickHash string) bool
+	seenHashes map[string]bool
+	chunks     map[string]*chunkSession
 }
 
 // NewServer creates a LAN wireless upload server storing incoming originals in stageBaseDir.
@@ -91,6 +94,8 @@ func NewServer(stageBaseDir string, onItem func(organizer.SourceItem)) (*Server,
 	mux.HandleFunc(prefix, s.handleIndex)
 	mux.HandleFunc(prefix+"/", s.handleIndex)
 	mux.HandleFunc(prefix+"/upload", s.handleUpload)
+	mux.HandleFunc(prefix+"/preflight", s.handlePreflight)
+	mux.HandleFunc(prefix+"/upload-chunk", s.handleUploadChunk)
 	mux.HandleFunc(prefix+"/status", s.handleStatus)
 
 	s.httpSrv = &http.Server{
@@ -224,11 +229,15 @@ type mobileStrings struct {
 	AddMore        string `json:"addMore"`
 	ClearQueue     string `json:"clearQueue"`
 	RemoveItem     string `json:"removeItem"`
-	ReceiptTitle   string `json:"receiptTitle"`
-	ReceiptBody    string `json:"receiptBody"`
-	ReceiptDates   string `json:"receiptDates"`
-	ReceiptTip     string `json:"receiptTip"`
-	ReceiptWaiting string `json:"receiptWaiting"`
+	ReceiptTitle     string `json:"receiptTitle"`
+	ReceiptBody      string `json:"receiptBody"`
+	ReceiptDates     string `json:"receiptDates"`
+	ReceiptTip       string `json:"receiptTip"`
+	ReceiptWaiting   string `json:"receiptWaiting"`
+	PreflightSkipped string `json:"preflightSkipped"`
+	RetryFailed      string `json:"retryFailed"`
+	ChunkRetrying    string `json:"chunkRetrying"`
+	DupCountPrefix   string `json:"dupCountPrefix"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -281,11 +290,15 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 			AddMore:        lm.MobileAddMore(),
 			ClearQueue:     lm.MobileClearQueue(),
 			RemoveItem:     lm.MobileRemoveItem(),
-			ReceiptTitle:   lm.MobileReceiptTitle(),
-			ReceiptBody:    lm.MobileReceiptBody(),
-			ReceiptDates:   lm.MobileReceiptDates(),
-			ReceiptTip:     lm.MobileReceiptTip(),
-			ReceiptWaiting: lm.MobileReceiptWaiting(),
+			ReceiptTitle:     lm.MobileReceiptTitle(),
+			ReceiptBody:      lm.MobileReceiptBody(),
+			ReceiptDates:     lm.MobileReceiptDates(),
+			ReceiptTip:       lm.MobileReceiptTip(),
+			ReceiptWaiting:   lm.MobileReceiptWaiting(),
+			PreflightSkipped: lm.MobilePreflightSkipped(),
+			RetryFailed:      lm.MobileRetryFailed(),
+			ChunkRetrying:    lm.MobileChunkRetrying(),
+			DupCountPrefix:   lm.MobileDupCountPrefix(),
 		}
 		selAttr := ""
 		if opt.Tag == lang {
@@ -305,6 +318,8 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	replacer := strings.NewReplacer(
 		"__HTML_LANG__", html.EscapeString(lang),
 		"__UPLOAD_ENDPOINT__", "/s/"+s.token+"/upload",
+		"__PREFLIGHT_ENDPOINT__", "/s/"+s.token+"/preflight",
+		"__CHUNK_ENDPOINT__", "/s/"+s.token+"/upload-chunk",
 		"__STATUS_ENDPOINT__", "/s/"+s.token+"/status",
 		"__MOBILE_TITLE__", html.EscapeString(m.MobileTitle()),
 		"__MOBILE_BADGE__", html.EscapeString(m.MobileBadge()),
@@ -384,44 +399,15 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !fallbackTime.IsZero() {
-		_ = os.Chtimes(localPath, fallbackTime, fallbackTime)
-	}
-
-	metaRes, err := metadata.ExtractFromFile(localPath, baseName, fallbackTime)
+	resp, err := s.finalizeUploadedFile(seq, localPath, baseName, batchID, written, fallbackTime)
 	if err != nil {
 		_ = os.RemoveAll(slotDir)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	s.bytesRecv.Add(written)
-	item := organizer.SourceItem{
-		ID:            fmt.Sprintf("lan:%d:%s", seq, baseName),
-		OrigName:      baseName,
-		OrigExt:       strings.ToLower(filepath.Ext(baseName)),
-		SourceGroup:   "lan:" + batchID,
-		LocalPath:     localPath,
-		DisplaySource: locales.MobileSourcePrefix(baseName),
-		Size:          written,
-		Kind:          metaRes.Kind,
-		CaptureTime:   metaRes.CaptureTime,
-		TimeSource:    metaRes.Source,
-		ReadOnlySrc:   true,
-		DeleteStaged:  true,
-	}
-
-	if s.onItem != nil {
-		s.onItem(item)
-	}
-
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"ok":          true,
-		"name":        baseName,
-		"size":        written,
-		"captureTime": metaRes.CaptureTime.Format("2006-01-02 15:04:05"),
-	})
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func sanitizeFileName(s string) string {
@@ -625,6 +611,7 @@ const mobileUploadHTML = `<!DOCTYPE html>
         <span id="progPct">0%</span>
       </div>
       <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
+      <button type="button" class="btn-secondary" id="retryFailedBtn" style="display:none;margin-top:10px;width:100%"></button>
     </div>
 
     <div class="receipt" id="receiptBox">
@@ -640,7 +627,12 @@ const mobileUploadHTML = `<!DOCTYPE html>
 
 <script>
 const endpoint = "__UPLOAD_ENDPOINT__";
+const preflightEndpoint = "__PREFLIGHT_ENDPOINT__";
+const chunkEndpoint = "__CHUNK_ENDPOINT__";
 const statusEndpoint = "__STATUS_ENDPOINT__";
+const QUICK_WINDOW = 65536;
+const CHUNK_THRESHOLD = 20 * 1024 * 1024;
+const CHUNK_SIZE = 4 * 1024 * 1024;
 const ALL_I18N = __ALL_I18N__;
 const hasExplicitLang = __EXPLICIT_LANG__;
 let currentLang = __INITIAL_LANG__;
@@ -664,6 +656,7 @@ const progWrap = document.getElementById("progWrap");
 const progText = document.getElementById("progText");
 const progPct = document.getElementById("progPct");
 const barFill = document.getElementById("barFill");
+const retryFailedBtn = document.getElementById("retryFailedBtn");
 const receiptBox = document.getElementById("receiptBox");
 const receiptTitle = document.getElementById("receiptTitle");
 const receiptBody = document.getElementById("receiptBody");
@@ -671,9 +664,77 @@ const receiptNote = document.getElementById("receiptNote");
 const logBox = document.getElementById("logBox");
 
 let queue = []; // { file, thumbUrl }
+let failedFiles = [];
 let uploading = false;
 let lastReceipt = null;
 let pollTimer = null;
+
+// Pure-JS SHA-256 so pre-upload fingerprint works over plain HTTP LAN (where crypto.subtle is unavailable).
+function sha256Hex(bytes) {
+  const K = [
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ];
+  const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const l = bytes.length;
+  const padLen = ((l + 9 + 63) & ~63);
+  const msg = new Uint8Array(padLen);
+  msg.set(bytes);
+  msg[l] = 0x80;
+  const dv = new DataView(msg.buffer);
+  const bitHi = Math.floor((l * 8) / 0x100000000);
+  const bitLo = (l * 8) >>> 0;
+  dv.setUint32(padLen - 8, bitHi, false);
+  dv.setUint32(padLen - 4, bitLo, false);
+  const W = new Uint32Array(64);
+  for (let o = 0; o < padLen; o += 64) {
+    for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((W[i-15]>>>7)|(W[i-15]<<25)) ^ ((W[i-15]>>>18)|(W[i-15]<<14)) ^ (W[i-15]>>>3);
+      const s1 = ((W[i-2]>>>17)|(W[i-2]<<15)) ^ ((W[i-2]>>>19)|(W[i-2]<<13)) ^ (W[i-2]>>>10);
+      W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+    }
+    let [a,b,c,d,e,f,g,h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+      const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;
+    H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;
+  }
+  return H.map((v) => v.toString(16).padStart(8, "0")).join("");
+}
+
+async function computeQuickHash(file) {
+  if (file.size <= QUICK_WINDOW * 2) {
+    const ab = await file.arrayBuffer();
+    return sha256Hex(new Uint8Array(ab));
+  }
+  const head = new Uint8Array(await file.slice(0, QUICK_WINDOW).arrayBuffer());
+  const tail = new Uint8Array(await file.slice(file.size - QUICK_WINDOW, file.size).arrayBuffer());
+  const combined = new Uint8Array(head.length + tail.length);
+  combined.set(head, 0);
+  combined.set(tail, head.length);
+  return sha256Hex(combined);
+}
+
+function fmtSpeed(bps) {
+  if (!bps || bps <= 0) return "";
+  if (bps >= 1024 * 1024) return " · " + (bps / (1024 * 1024)).toFixed(1) + " MB/s";
+  if (bps >= 1024) return " · " + (bps / 1024).toFixed(0) + " KB/s";
+  return "";
+}
 
 function fmtBytes(n) {
   if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + " GB";
@@ -815,6 +876,7 @@ function applyLang(tag, persist) {
   if (progWrap.style.display === "none" || !progWrap.style.display) {
     progText.textContent = pack.preparing;
   }
+  if (retryFailedBtn) retryFailedBtn.textContent = pack.retryFailed + (failedFiles.length ? " (" + failedFiles.length + ")" : "");
   renderQueue();
   renderReceipt();
   if (persist) {
@@ -866,10 +928,96 @@ input.addEventListener("change", () => {
   renderQueue();
 });
 
-startUploadBtn.addEventListener("click", async () => {
-  if (uploading || queue.length === 0) return;
-  const batchFiles = queue.map((e) => e.file);
+async function uploadWholeFile(f, batch, onProgress) {
+  const url = endpoint + "?name=" + encodeURIComponent(f.name)
+    + "&lastModified=" + encodeURIComponent(f.lastModified || 0)
+    + "&batch=" + encodeURIComponent(batch)
+    + "&lang=" + encodeURIComponent(currentLang);
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) onProgress(ev.loaded, ev.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        let r = {};
+        try { r = JSON.parse(xhr.responseText); } catch (_) {}
+        resolve({ ok: true, captureTime: r.captureTime || "" });
+      } else {
+        let errMsg = "";
+        try { const r = JSON.parse(xhr.responseText); if (r && r.error) errMsg = r.error; } catch (_) {}
+        resolve({ ok: false, unsupported: xhr.status === 415, error: errMsg });
+      }
+    };
+    xhr.onerror = () => resolve({ ok: false, networkErr: true });
+    xhr.send(f);
+  });
+}
+
+async function uploadChunkedFile(f, batch, onProgress) {
+  const uploadId = batch + "_" + Math.random().toString(36).slice(2, 10);
+  let offset = 0;
+  let lastResp = {};
+  while (offset < f.size) {
+    const end = Math.min(offset + CHUNK_SIZE, f.size);
+    const slice = f.slice(offset, end);
+    const isFinal = end >= f.size ? "1" : "0";
+    const url = chunkEndpoint
+      + "?uploadId=" + encodeURIComponent(uploadId)
+      + "&name=" + encodeURIComponent(f.name)
+      + "&size=" + encodeURIComponent(f.size)
+      + "&offset=" + encodeURIComponent(offset)
+      + "&lastModified=" + encodeURIComponent(f.lastModified || 0)
+      + "&batch=" + encodeURIComponent(batch)
+      + "&final=" + isFinal
+      + "&lang=" + encodeURIComponent(currentLang);
+
+    let attempt = 0;
+    let chunkOK = false;
+    let lastErr = null;
+    while (attempt < 3 && !chunkOK) {
+      attempt++;
+      lastErr = await new Promise((resolve) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url, true);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) onProgress(offset + ev.loaded, f.size);
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            try { lastResp = JSON.parse(xhr.responseText); } catch (_) {}
+            resolve(null);
+          } else {
+            resolve({ status: xhr.status, text: xhr.responseText });
+          }
+        };
+        xhr.onerror = () => resolve({ networkErr: true });
+        xhr.send(slice);
+      });
+      if (!lastErr) {
+        chunkOK = true;
+      } else if (lastErr.status === 415) {
+        let errMsg = "";
+        try { const r = JSON.parse(lastErr.text); if (r && r.error) errMsg = r.error; } catch (_) {}
+        return { ok: false, unsupported: true, error: errMsg };
+      } else if (attempt < 3) {
+        addLog("↻ " + I18N.chunkRetrying + " (" + attempt + "/3): " + f.name, "skip");
+        await new Promise((r) => setTimeout(r, 700 * attempt));
+      }
+    }
+    if (!chunkOK) return { ok: false, networkErr: true };
+    offset = end;
+    onProgress(offset, f.size);
+  }
+  return { ok: true, captureTime: lastResp.captureTime || "" };
+}
+
+async function runUploadBatch(batchFiles) {
+  if (uploading || batchFiles.length === 0) return;
   uploading = true;
+  failedFiles = [];
+  retryFailedBtn.style.display = "none";
   input.disabled = true;
   renderQueue();
   progWrap.style.display = "block";
@@ -877,65 +1025,92 @@ startUploadBtn.addEventListener("click", async () => {
   progPct.textContent = "0%";
 
   const batch = Date.now().toString(36);
-  let sent = 0, skipped = 0;
+  let sent = 0, dupSkipped = 0, skipped = 0;
   for (let i = 0; i < batchFiles.length; i++) {
     const f = batchFiles[i];
     progText.textContent = I18N.sending + " (" + (i + 1) + "/" + batchFiles.length + "): " + f.name;
-    const url = endpoint + "?name=" + encodeURIComponent(f.name)
-      + "&lastModified=" + encodeURIComponent(f.lastModified || 0)
-      + "&batch=" + encodeURIComponent(batch)
-      + "&lang=" + encodeURIComponent(currentLang);
 
-    await new Promise((resolve) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", url, true);
-      xhr.upload.onprogress = (ev) => {
-        if (ev.lengthComputable) {
-          const overall = ((i + ev.loaded / ev.total) / batchFiles.length) * 100;
+    // 1. Pre-upload deduplication preflight
+    try {
+      const headHash = await computeQuickHash(f);
+      const pfResp = await fetch(preflightEndpoint + "?lang=" + encodeURIComponent(currentLang), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: f.name, size: f.size, lastModified: f.lastModified || 0, headHash })
+      });
+      if (pfResp.ok) {
+        const pf = await pfResp.json();
+        if (pf.unsupported) {
+          skipped++;
+          addLog(pf.error || (I18N.skipped + ": " + f.name), "skip");
+          continue;
+        }
+        if (pf.exists) {
+          dupSkipped++;
+          addLog("↷ " + f.name + " · " + I18N.preflightSkipped, "skip");
+          const overall = ((i + 1) / batchFiles.length) * 100;
           progPct.textContent = Math.round(overall) + "%";
           barFill.style.width = overall.toFixed(1) + "%";
+          continue;
         }
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          sent++;
-          try {
-            const r = JSON.parse(xhr.responseText);
-            addLog("✓ " + f.name + " (" + r.captureTime + ")", "ok");
-          } catch (_) {
-            addLog("✓ " + f.name, "ok");
-          }
-        } else {
-          skipped++;
-          let detail = I18N.skipped + ": " + f.name;
-          try {
-            const r = JSON.parse(xhr.responseText);
-            if (r && r.error) detail = r.error;
-          } catch (_) {}
-          addLog(detail, "skip");
-        }
-        resolve();
-      };
-      xhr.onerror = () => {
-        skipped++;
-        addLog(I18N.failed + ": " + f.name, "skip");
-        resolve();
-      };
-      xhr.send(f);
-    });
+      }
+    } catch (_) {}
+
+    // 2. Upload (auto-chunked with retry for large files > 20 MB)
+    const startTs = performance.now();
+    const onProg = (loaded, total) => {
+      const frac = total > 0 ? loaded / total : 0;
+      const overall = ((i + frac) / batchFiles.length) * 100;
+      const elapsedSec = Math.max(0.1, (performance.now() - startTs) / 1000);
+      const speedTxt = fmtSpeed(loaded / elapsedSec);
+      progPct.textContent = Math.round(overall) + "%" + speedTxt;
+      barFill.style.width = overall.toFixed(1) + "%";
+    };
+
+    const res = f.size > CHUNK_THRESHOLD
+      ? await uploadChunkedFile(f, batch, onProg)
+      : await uploadWholeFile(f, batch, onProg);
+
+    if (res.ok) {
+      sent++;
+      addLog("✓ " + f.name + (res.captureTime ? " (" + res.captureTime + ")" : ""), "ok");
+    } else if (res.unsupported) {
+      skipped++;
+      addLog(res.error || (I18N.skipped + ": " + f.name), "skip");
+    } else {
+      skipped++;
+      failedFiles.push(f);
+      addLog(I18N.failed + ": " + f.name, "skip");
+    }
   }
 
   barFill.style.width = "100%";
   progPct.textContent = "100%";
-  progText.textContent = I18N.doneSent + " " + sent + " " + I18N.doneUnit + (skipped ? " (" + I18N.skippedPrefix + " " + skipped + ")" : "");
+  const parts = [];
+  if (dupSkipped > 0) parts.push(I18N.dupCountPrefix + " " + dupSkipped);
+  if (skipped > 0) parts.push(I18N.skippedPrefix + " " + skipped);
+  progText.textContent = I18N.doneSent + " " + sent + " " + I18N.doneUnit + (parts.length ? " (" + parts.join(", ") + ")" : "");
   uploading = false;
   input.disabled = false;
   clearQueue();
+  if (failedFiles.length > 0) {
+    retryFailedBtn.textContent = I18N.retryFailed + " (" + failedFiles.length + ")";
+    retryFailedBtn.style.display = "inline-flex";
+  }
   if (sent > 0) {
     lastReceipt = lastReceipt || { archivedCount: 0 };
     renderReceipt();
     startStatusPolling();
   }
+}
+
+startUploadBtn.addEventListener("click", () => {
+  runUploadBatch(queue.map((e) => e.file));
+});
+
+retryFailedBtn.addEventListener("click", () => {
+  const retryList = failedFiles.slice();
+  runUploadBatch(retryList);
 });
 </script>
 </body>

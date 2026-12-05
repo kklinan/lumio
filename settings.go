@@ -10,14 +10,18 @@ import (
 )
 
 type persistedSettings struct {
-	TargetDir       string               `json:"targetDir"`
-	Format          organizer.NameFormat `json:"format"`
-	Action          organizer.ActionMode `json:"action"`
-	SkipDuplicates  bool                 `json:"skipDuplicates"`
-	PairLivePhotos  bool                 `json:"pairLivePhotos"`
-	AutoOrganizeLAN bool                 `json:"autoOrganizeLan"`
-	ThemeMode       int                  `json:"themeMode"` // 0: system, 1: light, 2: dark
-	Language        string               `json:"language,omitempty"`
+	TargetDir       string                  `json:"targetDir"`
+	Format          organizer.NameFormat    `json:"format"`
+	DirTemplate     string                  `json:"dirTemplate,omitempty"`
+	NameTemplate    string                  `json:"nameTemplate,omitempty"`
+	Filter          *organizer.FilterConfig `json:"filter,omitempty"`
+	Action          organizer.ActionMode    `json:"action"`
+	SkipDuplicates  bool                    `json:"skipDuplicates"`
+	PairLivePhotos  bool                    `json:"pairLivePhotos"`
+	WriteEXIFTime   bool                    `json:"writeExifTime,omitempty"`
+	AutoOrganizeLAN bool                    `json:"autoOrganizeLan"`
+	ThemeMode       int                     `json:"themeMode"` // 0: system, 1: light, 2: dark
+	Language        string                  `json:"language,omitempty"`
 }
 
 func defaultSettings() persistedSettings {
@@ -25,9 +29,13 @@ func defaultSettings() persistedSettings {
 	if pics, err := mygo.App.Path(mygo.PathPictures); err == nil && pics != "" {
 		defaultTarget = filepath.Join(pics, "LumioOrganized")
 	}
+	defFilter := organizer.DefaultFilterConfig()
 	return persistedSettings{
 		TargetDir:       defaultTarget,
 		Format:          organizer.FormatDateTimeSeq,
+		DirTemplate:     organizer.DefaultDirTemplate,
+		NameTemplate:    organizer.DefaultNameTemplate,
+		Filter:          &defFilter,
 		Action:          organizer.ActionCopy,
 		SkipDuplicates:  true,
 		PairLivePhotos:  true,
@@ -37,7 +45,10 @@ func defaultSettings() persistedSettings {
 	}
 }
 
-var settingsPathOverride string
+var (
+	settingsPathOverride string
+	historyPathOverride  string
+)
 
 func settingsFilePath() string {
 	if settingsPathOverride != "" {
@@ -48,6 +59,17 @@ func settingsFilePath() string {
 		return ""
 	}
 	return filepath.Join(dir, "lumio-settings.json")
+}
+
+func historyFilePath() string {
+	if historyPathOverride != "" {
+		return historyPathOverride
+	}
+	dir, err := mygo.App.Path(mygo.PathUserData)
+	if err != nil || dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "history", "batches.json")
 }
 
 func loadSettings() persistedSettings {
@@ -64,8 +86,20 @@ func loadSettings() persistedSettings {
 	if err := json.Unmarshal(data, &loaded); err != nil {
 		return def
 	}
-	if loaded.Format != organizer.FormatDateSeq && loaded.Format != organizer.FormatDateTimeSeq {
+	if loaded.Format != organizer.FormatDateSeq &&
+		loaded.Format != organizer.FormatDateTimeSeq &&
+		loaded.Format != organizer.FormatCustom {
 		loaded.Format = def.Format
+	}
+	if loaded.DirTemplate == "" {
+		loaded.DirTemplate = def.DirTemplate
+	}
+	if loaded.NameTemplate == "" {
+		loaded.NameTemplate = def.NameTemplate
+	}
+	if loaded.Filter == nil {
+		f := organizer.DefaultFilterConfig()
+		loaded.Filter = &f
 	}
 	if loaded.Action != organizer.ActionMove && loaded.Action != organizer.ActionCopy {
 		loaded.Action = def.Action

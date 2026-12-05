@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -343,5 +344,288 @@ func TestSidebarCollapseAndAdaptivePopupPreview(t *testing.T) {
 	ttSmall.Frame()
 	if a.previewModalSplitPct != 75 {
 		t.Fatalf("expected previewModalSplitPct=75, got %v", a.previewModalSplitPct)
+	}
+}
+
+func TestV11TemplatesFiltersMultiSelectHistoryUndo(t *testing.T) {
+	prevSettings := settingsPathOverride
+	prevHistory := historyPathOverride
+	tmpData := t.TempDir()
+	settingsPathOverride = filepath.Join(tmpData, "lumio-settings.json")
+	historyPathOverride = filepath.Join(tmpData, "history", "batches.json")
+	t.Cleanup(func() {
+		settingsPathOverride = prevSettings
+		historyPathOverride = prevHistory
+	})
+
+	tmpSrc := t.TempDir()
+	tmpDst := t.TempDir()
+
+	localPhoto := filepath.Join(tmpSrc, "IMG_4821.jpg")
+	gifFile := filepath.Join(tmpSrc, "funny.gif")
+	iosPhoto := filepath.Join(tmpSrc, "IMG_IOS.jpg")
+	_ = os.WriteFile(localPhoto, []byte("local-photo-bytes"), 0o644)
+	_ = os.WriteFile(gifFile, []byte("gif-bytes"), 0o644)
+	_ = os.WriteFile(iosPhoto, []byte("ios-photo-bytes"), 0o644)
+
+	tShot := time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local)
+
+	a := newApp()
+	a.language = "en"
+	a.cfg.TargetDir = tmpDst
+	a.sourceItems = []organizer.SourceItem{
+		{
+			ID: localPhoto, OrigName: "IMG_4821.jpg", OrigExt: ".jpg",
+			LocalPath: localPhoto, Size: 17, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "EXIF",
+			CameraMake: "Apple", CameraModel: "iPhone 16 Pro", CameraLabel: "iPhone_16_Pro",
+		},
+		{
+			ID: gifFile, OrigName: "funny.gif", OrigExt: ".gif",
+			LocalPath: gifFile, Size: 9, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "Modified",
+		},
+		{
+			ID: "afc:1:/DCIM/IMG_IOS.jpg", OrigName: "IMG_IOS.jpg", OrigExt: ".jpg",
+			LocalPath: iosPhoto, Size: 15, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "EXIF",
+			DevicePlatform: "iOS", DeviceTransport: "AFC",
+		},
+	}
+	a.rebuildPlanSync()
+
+	tt := ui.NewTester(a.view, 1280, 780)
+
+	// 1. Switch to Custom Template and verify live destination path includes camera & orig name.
+	if err := tt.Click("Custom Template"); err != nil {
+		t.Fatalf("failed clicking Custom Template: %v", err)
+	}
+	a.cfg.DirTemplate = "{YYYY}/{YYYY}-{MM}-{DD}"
+	a.cfg.NameTemplate = "{camera}_{orig}"
+	a.rebuildPlanSync()
+	tt.Frame()
+	if !tt.HasText("2026/2026-11-26/iPhone_16_Pro_IMG_4821.jpg") {
+		t.Fatalf("expected custom template output path in table, texts: %v", tt.Texts())
+	}
+
+	// 2. Enable Exclude GIF filter and verify funny.gif is filtered out live.
+	a.cfg.Filter.ExcludeGIF = true
+	a.rebuildPlanSync()
+	tt.Frame()
+	if len(a.filteredPlan) != 2 {
+		t.Fatalf("expected 2 items after ExcludeGIF=true, got %d", len(a.filteredPlan))
+	}
+
+	// Verify keyboard Down/Up navigation and Space preview toggle shortcuts.
+	a.showPreview = false
+	a.selectedRow = 0
+	tt.Frame()
+	tt.Key(0, ui.KeyDown)
+	if a.selectedRow != 1 {
+		t.Fatalf("expected Down shortcut to advance selectedRow to 1, got %d", a.selectedRow)
+	}
+	tt.Key(0, ui.KeyUp)
+	if a.selectedRow != 0 {
+		t.Fatalf("expected Up shortcut to return selectedRow to 0, got %d", a.selectedRow)
+	}
+	tt.Key(0, ui.KeySpace)
+	if !a.showPreview {
+		t.Fatalf("expected Space shortcut to turn showPreview on")
+	}
+	a.showPreview = false
+	a.previewModalOpen = false
+	a.previewPopupMode = false
+	tt.Frame()
+
+	// 3. Multi-select all -> verify checked count badge.
+	if err := tt.Click("Select All"); err != nil {
+		t.Fatalf("failed clicking Select All: %v", err)
+	}
+	if len(a.checkedIDs) != 2 {
+		t.Fatalf("expected 2 checked items after Select All, got %d", len(a.checkedIDs))
+	}
+	if !tt.HasText("2 selected") {
+		t.Fatalf("expected '2 selected' badge, texts: %v", tt.Texts())
+	}
+
+	// 4. Execute organization -> record batch -> open History modal -> Undo batch!
+	a.clearSelection()
+	a.cfg.Filter.ExcludeGIF = false
+	a.sourceItems = a.sourceItems[:1] // keep only localPhoto for deterministic copy + undo test
+	a.rebuildPlanSync()
+	tt.Frame()
+
+	planSnap, _ := organizer.BuildPlan(a.sourceItems, a.cfg)
+	donePlan, postSum, err := organizer.Execute(t.Context(), planSnap, a.cfg, nil)
+	if err != nil || postSum.Completed != 1 {
+		t.Fatalf("execute failed: err=%v post=%+v", err, postSum)
+	}
+	rec := organizer.BuildBatchRecord(donePlan, postSum, a.cfg, 0)
+	a.history = []organizer.BatchRecord{rec}
+	a.lastBatchID = rec.ID
+	_ = organizer.SaveHistory(historyFilePath(), a.history)
+	destFile := donePlan[0].DestFullPath
+
+	// Open History modal via top bar button and click Undo Batch.
+	if err := tt.Click("History"); err != nil {
+		t.Fatalf("failed clicking History button: %v", err)
+	}
+	if !a.showHistoryModal || !tt.HasText("Organization History") {
+		t.Fatalf("expected History modal to open, texts: %v", tt.Texts())
+	}
+	if err := tt.Click("Undo Batch"); err != nil {
+		t.Fatalf("failed clicking Undo Batch: %v", err)
+	}
+	if !a.history[0].Undone {
+		t.Fatalf("expected history batch to be marked Undone after Undo Batch click")
+	}
+	if _, err := os.Stat(destFile); !os.IsNotExist(err) {
+		t.Fatalf("expected archived copy %s to be deleted by Undo", destFile)
+	}
+	tt.Frame()
+	if !tt.HasText("Undone") {
+		t.Fatalf("expected 'Undone' badge in history modal, texts: %v", tt.Texts())
+	}
+
+	// 5. Verify batch trash strictly protects iPhone iOS originals while trashing local originals.
+	a.showHistoryModal = false
+	a.sourceItems = []organizer.SourceItem{
+		{
+			ID: localPhoto, OrigName: "IMG_4821.jpg", OrigExt: ".jpg",
+			LocalPath: localPhoto, Size: 17, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "EXIF",
+		},
+		{
+			ID: "afc:1:/DCIM/IMG_IOS.jpg", OrigName: "IMG_IOS.jpg", OrigExt: ".jpg",
+			LocalPath: iosPhoto, Size: 15, Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "EXIF",
+			DevicePlatform: "iOS", DeviceTransport: "AFC",
+		},
+	}
+	a.rebuildPlanSync()
+	a.selectAllFiltered()
+	a.executeBatchTrashChecked()
+	if _, err := os.Stat(localPhoto); !os.IsNotExist(err) {
+		t.Fatalf("expected local photo to be trashed by batch trash")
+	}
+	if _, err := os.Stat(iosPhoto); err != nil {
+		t.Fatalf("iPhone iOS original MUST NEVER be deleted by batch trash: %v", err)
+	}
+	if len(a.sourceItems) != 1 || a.sourceItems[0].DevicePlatform != "iOS" {
+		t.Fatalf("expected only protected iOS item to remain after batch trash, got %+v", a.sourceItems)
+	}
+}
+
+func TestV12SimilarPhotosAndTimeCalibrationUI(t *testing.T) {
+	prevSettings := settingsPathOverride
+	prevHistory := historyPathOverride
+	tmpData := t.TempDir()
+	settingsPathOverride = filepath.Join(tmpData, "lumio-settings.json")
+	historyPathOverride = filepath.Join(tmpData, "history", "batches.json")
+	t.Cleanup(func() {
+		settingsPathOverride = prevSettings
+		historyPathOverride = prevHistory
+	})
+
+	tmpSrc := t.TempDir()
+	tmpDst := t.TempDir()
+
+	// Create a high-res original PNG and a smaller compressed JPEG copy of the same diagonal gradient scene.
+	makeImg := func(w, h int) image.Image {
+		im := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				if y*w < x*h {
+					im.Set(x, y, color.RGBA{R: 220, G: 180, B: 60, A: 255})
+				} else {
+					im.Set(x, y, color.RGBA{R: 25, G: 60, B: 140, A: 255})
+				}
+			}
+		}
+		return im
+	}
+
+	origPath := filepath.Join(tmpSrc, "ORIG_SCENIC.png")
+	f1, _ := os.Create(origPath)
+	_ = png.Encode(f1, makeImg(160, 120))
+	f1.Close()
+	st1, _ := os.Stat(origPath)
+
+	copyPath := filepath.Join(tmpSrc, "WECHAT_COPY.jpg")
+	f2, _ := os.Create(copyPath)
+	_ = jpeg.Encode(f2, makeImg(80, 60), &jpeg.Options{Quality: 45})
+	f2.Close()
+	st2, _ := os.Stat(copyPath)
+
+	tShot := time.Date(2026, 11, 30, 22, 0, 0, 0, time.Local)
+
+	a := newApp()
+	a.language = "en"
+	a.cfg.TargetDir = tmpDst
+	a.sourceItems = []organizer.SourceItem{
+		{
+			ID: origPath, OrigName: "ORIG_SCENIC.png", OrigExt: ".png",
+			LocalPath: origPath, Size: st1.Size(), Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "EXIF",
+		},
+		{
+			ID: copyPath, OrigName: "WECHAT_COPY.jpg", OrigExt: ".jpg",
+			LocalPath: copyPath, Size: st2.Size(), Kind: metadata.MediaPhoto,
+			CaptureTime: tShot, TimeSource: "文件名时间",
+		},
+	}
+	a.rebuildPlanSync()
+
+	tt := ui.NewTester(a.view, 1280, 780)
+
+	// 1. Open Similar Photo Deduplication modal -> Scan -> Remove All Suggested!
+	if err := tt.Click("Find Similar"); err != nil {
+		t.Fatalf("failed clicking Find Similar: %v", err)
+	}
+	if !a.showSimilarModal || !tt.HasText("Similar Photo Deduplication") {
+		t.Fatalf("expected Similar Photo modal to open, texts: %v", tt.Texts())
+	}
+	if err := tt.Click("Scan Similar Photos"); err != nil {
+		t.Fatalf("failed clicking Scan Similar Photos: %v", err)
+	}
+	if len(a.similarGroups) != 1 {
+		t.Fatalf("expected 1 similar group found, got %d", len(a.similarGroups))
+	}
+	if err := tt.Click("Remove All Suggested (1)"); err != nil {
+		t.Fatalf("failed clicking Remove All Suggested: %v", err)
+	}
+	if len(a.sourceItems) != 1 || a.sourceItems[0].OrigName != "ORIG_SCENIC.png" {
+		t.Fatalf("expected only original high-res photo to remain, got %+v", a.sourceItems)
+	}
+	a.showSimilarModal = false
+	tt.Frame()
+
+	// 2. Select remaining item -> Adjust Time +8h (crosses Nov 30 22:00 -> Dec 01 06:00!) -> Apply -> Restore!
+	a.selectAllFiltered()
+	tt.Frame()
+	if err := tt.Click("Adjust Time…"); err != nil {
+		t.Fatalf("failed clicking Adjust Time: %v", err)
+	}
+	if !a.showTimeModal || !tt.HasText("Adjust Capture Time") {
+		t.Fatalf("expected Time Calibration modal to open, texts: %v", tt.Texts())
+	}
+	if err := tt.Click("+8h"); err != nil {
+		t.Fatalf("failed clicking +8h button: %v", err)
+	}
+	if err := tt.Click("Apply Time"); err != nil {
+		t.Fatalf("failed clicking Apply Time: %v", err)
+	}
+	if len(a.planItems) != 1 || a.planItems[0].DestRelPath != "2026/12/20261201060000001.png" {
+		t.Fatalf("expected destination path shifted into 2026/12, got %+v", a.planItems)
+	}
+
+	// Re-open modal and restore original capture time
+	a.openTimeAdjustModal([]string{origPath})
+	tt.Frame()
+	if err := tt.Click("Restore Original"); err != nil {
+		t.Fatalf("failed clicking Restore Original: %v", err)
+	}
+	if len(a.planItems) != 1 || a.planItems[0].DestRelPath != "2026/11/20261130220000001.png" {
+		t.Fatalf("expected original 2026/11 destination path restored, got %+v", a.planItems)
 	}
 }

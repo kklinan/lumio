@@ -111,3 +111,89 @@ func TestLANServerUploadEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected /status response: code=%d body=%s", statusRec.Code, statusBody)
 	}
 }
+
+func TestLANPreflightAndChunkedUpload(t *testing.T) {
+	stageBase := t.TempDir()
+	receivedCh := make(chan organizer.SourceItem, 4)
+
+	srv, err := NewServer(stageBase, func(item organizer.SourceItem) {
+		receivedCh <- item
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	// Seed a simulated already-archived duplicate via SetDuplicateChecker.
+	dupHash := "deadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567"
+	srv.SetDuplicateChecker(func(_ string, size int64, quickHash string) bool {
+		return size == 1024 && quickHash == dupHash
+	})
+
+	prefix := "/s/" + srv.Token()
+
+	// 1. Preflight hit on already-archived file
+	pfHitReq := httptest.NewRequest(http.MethodPost, prefix+"/preflight",
+		strings.NewReader(`{"name":"IMG_DUP.jpg","size":1024,"headHash":"`+dupHash+`"}`))
+	pfHitRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pfHitRec, pfHitReq)
+	if pfHitRec.Code != http.StatusOK || !strings.Contains(pfHitRec.Body.String(), `"exists":true`) {
+		t.Fatalf("expected preflight exists=true, got code=%d body=%s", pfHitRec.Code, pfHitRec.Body.String())
+	}
+
+	// 2. Preflight miss on new file
+	pfMissReq := httptest.NewRequest(http.MethodPost, prefix+"/preflight",
+		strings.NewReader(`{"name":"NEW_4K.mp4","size":30,"headHash":"11111111"}`))
+	pfMissRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pfMissRec, pfMissReq)
+	if pfMissRec.Code != http.StatusOK || !strings.Contains(pfMissRec.Body.String(), `"exists":false`) {
+		t.Fatalf("expected preflight exists=false, got code=%d body=%s", pfMissRec.Code, pfMissRec.Body.String())
+	}
+
+	// 3. Chunked upload: send chunk 2 out-of-order first, verify premature final=1 fails,
+	//    then send chunk 1 (retried twice) and finalize cleanly!
+	payload := []byte("0123456789ABCDEFGHIJabcdefghij") // 30 bytes (3 chunks of 10 bytes)
+	uid := "chunk_test_001"
+	chunkURL := func(offset int, final string) string {
+		return prefix + "/upload-chunk?uploadId=" + uid + "&name=BIG_VIDEO.mp4&size=30&offset=" + strconv.Itoa(offset) + "&batch=b1&final=" + final
+	}
+
+	// Send chunk 2 (offset 20..30) first with final=1 -> must be rejected as incomplete!
+	rBadFinal := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rBadFinal, httptest.NewRequest(http.MethodPost, chunkURL(20, "1"), bytes.NewReader(payload[20:30])))
+	if rBadFinal.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on incomplete final chunk, got %d", rBadFinal.Code)
+	}
+
+	// Send chunk 0 (offset 0..10) twice to simulate retry
+	for attempt := 0; attempt < 2; attempt++ {
+		r0 := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(r0, httptest.NewRequest(http.MethodPost, chunkURL(0, "0"), bytes.NewReader(payload[0:10])))
+		if r0.Code != http.StatusOK {
+			t.Fatalf("chunk 0 attempt %d failed: %d %s", attempt, r0.Code, r0.Body.String())
+		}
+	}
+
+	// Send missing middle chunk 1 (offset 10..20) with final=1 -> now [0..30) is complete!
+	rFinal := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rFinal, httptest.NewRequest(http.MethodPost, chunkURL(10, "1"), bytes.NewReader(payload[10:20])))
+	if rFinal.Code != http.StatusOK || !strings.Contains(rFinal.Body.String(), `"ok":true`) {
+		t.Fatalf("final chunk assembly failed: code=%d body=%s", rFinal.Code, rFinal.Body.String())
+	}
+
+	got := <-receivedCh
+	if got.OrigName != "BIG_VIDEO.mp4" || got.Size != 30 {
+		t.Fatalf("unexpected assembled chunk item: %+v", got)
+	}
+	qh, err := QuickFileHash(got.LocalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Session seenHashes should now also flag the uploaded video as exists=true on subsequent preflight!
+	pfAgain := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(pfAgain, httptest.NewRequest(http.MethodPost, prefix+"/preflight",
+		strings.NewReader(`{"name":"BIG_VIDEO.mp4","size":30,"headHash":"`+qh+`"}`)))
+	if pfAgain.Code != http.StatusOK || !strings.Contains(pfAgain.Body.String(), `"exists":true`) {
+		t.Fatalf("expected session seenHash preflight hit, got %d %s", pfAgain.Code, pfAgain.Body.String())
+	}
+}

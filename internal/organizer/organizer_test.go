@@ -126,3 +126,328 @@ func TestBuildPlanAndExecuteBothFormats(t *testing.T) {
 		t.Fatalf("incremental sequence expected 20261126004.jpg, got %+v", plan2)
 	}
 }
+
+func TestMacOSBundleSkippingAndScanFilters(t *testing.T) {
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+
+	t1 := time.Date(2026, 5, 10, 12, 0, 0, 0, time.Local)
+	t2 := time.Date(2026, 8, 20, 14, 0, 0, 0, time.Local)
+
+	// Regular photo inside normal dir
+	writeDummyFile(t, filepath.Join(srcDir, "Album", "photo.jpg"), string(make([]byte, 4096)), t1)
+	// Photo inside macOS .photoslibrary and .app bundles (must be skipped by default)
+	writeDummyFile(t, filepath.Join(srcDir, "Photos Library.photoslibrary", "originals", "inner.jpg"), "bundle-img", t1)
+	writeDummyFile(t, filepath.Join(srcDir, "Sample.app", "Contents", "Resources", "icon.png"), "app-img", t1)
+	// Filterable files: TIFF, GIF, Screenshot, tiny file, out-of-range date
+	writeDummyFile(t, filepath.Join(srcDir, "Album", "scan.tiff"), string(make([]byte, 4096)), t1)
+	writeDummyFile(t, filepath.Join(srcDir, "Album", "anim.gif"), string(make([]byte, 4096)), t1)
+	writeDummyFile(t, filepath.Join(srcDir, "Album", "Screenshot 2026-05-10.png"), string(make([]byte, 4096)), t1)
+	writeDummyFile(t, filepath.Join(srcDir, "Album", "tiny.jpg"), "small", t1)
+	writeDummyFile(t, filepath.Join(srcDir, "Album", "august.jpg"), string(make([]byte, 4096)), t2)
+
+	// Default scan skips macOS bundles (.photoslibrary & .app) -> 6 files in Album
+	items, err := ScanLocalPaths(context.Background(), []string{srcDir}, dstDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 6 {
+		t.Fatalf("expected 6 items with macOS bundles skipped, got %d", len(items))
+	}
+
+	// Disabling SkipMacOSBundles includes the 2 bundle files -> 8 files
+	noBundleSkip := FilterConfig{SkipMacOSBundles: false}
+	allItems, err := ScanLocalPathsWithFilter(context.Background(), []string{srcDir}, dstDir, noBundleSkip, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allItems) != 8 {
+		t.Fatalf("expected 8 items when SkipMacOSBundles=false, got %d", len(allItems))
+	}
+
+	// Apply live filters: exclude TIFF, GIF, screenshots, min 2KB, date May 2026 only -> only photo.jpg passes!
+	cfg := Config{
+		TargetDir: dstDir,
+		Format:    FormatDateTimeSeq,
+		Filter: FilterConfig{
+			SkipMacOSBundles: true,
+			ExcludeTIFF:      true,
+			ExcludeGIF:       true,
+			SkipScreenshots:  true,
+			MinSizeKB:        2,
+			DateFrom:         "2026-05-01",
+			DateTo:           "2026-05-31",
+		},
+	}
+	plan, _ := BuildPlan(items, cfg)
+	if len(plan) != 1 || plan[0].Source.OrigName != "photo.jpg" {
+		t.Fatalf("expected only photo.jpg after filters, got %+v", plan)
+	}
+}
+
+func TestCustomDirectoryAndNamingTemplates(t *testing.T) {
+	if err := ValidateTemplates("{YYYY}/{MM}", ""); err == nil {
+		t.Fatal("expected empty filename template to fail validation")
+	}
+	if err := ValidateTemplates("../escape", "{orig}"); err == nil {
+		t.Fatal("expected '..' in dir template to fail validation")
+	}
+	if err := ValidateTemplates("{YYYY}/{MM}", "a/b"); err == nil {
+		t.Fatal("expected slash in filename template to fail validation")
+	}
+	if err := ValidateTemplates("{YYYY}/{YYYY}-{MM}-{DD}", "{camera}_{orig}_{seq}"); err != nil {
+		t.Fatalf("unexpected validation error: %v", err)
+	}
+
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	tShot := time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local)
+	p1 := filepath.Join(srcDir, "IMG_4821.jpg")
+	p2 := filepath.Join(srcDir, "IMG_4822.jpg")
+	writeDummyFile(t, p1, "cam-photo-1", tShot)
+	writeDummyFile(t, p2, "cam-photo-2", tShot)
+
+	items := []SourceItem{
+		{
+			ID: p1, OrigName: "IMG_4821.jpg", OrigExt: ".jpg",
+			LocalPath: p1, Size: 11, CaptureTime: tShot,
+			CameraMake: "Apple", CameraModel: "iPhone 16 Pro", CameraLabel: "iPhone_16_Pro",
+		},
+		{
+			ID: p2, OrigName: "IMG_4822.jpg", OrigExt: ".jpg",
+			LocalPath: p2, Size: 11, CaptureTime: tShot,
+			CameraMake: "Sony", CameraModel: "A7M4", CameraLabel: "Sony_A7M4",
+		},
+	}
+
+	cfg := Config{
+		TargetDir:      dstDir,
+		Format:         FormatCustom,
+		DirTemplate:    "{YYYY}/{YYYY}-{MM}-{DD}/{camera}",
+		NameTemplate:   "{YYYY}{MM}{DD}_{orig}_{seq}",
+		Action:         ActionCopy,
+		SkipDuplicates: true,
+	}
+
+	sample := FormatSamplePath(cfg, tShot, 1)
+	if sample != "2026/2026-11-26/iPhone_16_Pro/20261126_IMG_4821_001.jpg" {
+		t.Fatalf("unexpected sample path: %s", sample)
+	}
+
+	plan, sum := BuildPlan(items, cfg)
+	if sum.YearMonths != 2 {
+		t.Fatalf("expected 2 distinct custom destination directories, got %d", sum.YearMonths)
+	}
+	execPlan, post, err := Execute(context.Background(), plan, cfg, nil)
+	if err != nil || post.Completed != 2 {
+		t.Fatalf("custom template execute failed: err=%v post=%+v", err, post)
+	}
+	want1 := filepath.Join(dstDir, "2026", "2026-11-26", "iPhone_16_Pro", "20261126_IMG_4821_001.jpg")
+	want2 := filepath.Join(dstDir, "2026", "2026-11-26", "Sony_A7M4", "20261126_IMG_4822_001.jpg")
+	for _, wp := range []string{want1, want2} {
+		if _, err := os.Stat(wp); err != nil {
+			t.Errorf("missing expected custom output %s: %v (plan=%+v)", wp, err, execPlan)
+		}
+	}
+}
+
+func TestTransactionHistoryAndSafeUndo(t *testing.T) {
+	// 1. Copy mode: Execute -> BuildBatchRecord -> Save/Load -> Undo removes unchanged copy,
+	//    skips externally modified copy, and preserves non-reversible staged files.
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	histPath := filepath.Join(t.TempDir(), "history", "batches.json")
+	tShot := time.Date(2026, 7, 4, 10, 0, 0, 0, time.Local)
+
+	f1 := filepath.Join(srcDir, "IMG_20260704_100000_1.jpg")
+	f2 := filepath.Join(srcDir, "IMG_20260704_100000_2.jpg")
+	fStaged := filepath.Join(srcDir, "IMG_20260704_100000_3.jpg")
+	writeDummyFile(t, f1, "copy-unchanged", tShot)
+	writeDummyFile(t, f2, "copy-will-be-modified", tShot)
+	writeDummyFile(t, fStaged, "staged-only-copy", tShot)
+
+	items := []SourceItem{
+		{ID: f1, OrigName: filepath.Base(f1), OrigExt: ".jpg", LocalPath: f1, Size: 14, CaptureTime: tShot},
+		{ID: f2, OrigName: filepath.Base(f2), OrigExt: ".jpg", LocalPath: f2, Size: 21, CaptureTime: tShot},
+		{ID: fStaged, OrigName: filepath.Base(fStaged), OrigExt: ".jpg", LocalPath: fStaged, Size: 16, CaptureTime: tShot, DeleteStaged: true},
+	}
+
+	cfgCopy := Config{TargetDir: dstDir, Format: FormatDateTimeSeq, Action: ActionCopy, SkipDuplicates: true}
+	plan, _ := BuildPlan(items, cfgCopy)
+	donePlan, post, err := Execute(context.Background(), plan, cfgCopy, nil)
+	if err != nil || post.Completed != 3 {
+		t.Fatalf("copy execute failed: err=%v post=%+v", err, post)
+	}
+
+	rec := BuildBatchRecord(donePlan, post, cfgCopy, 0)
+	if rec.ReversibleCount() != 2 {
+		t.Fatalf("expected 2 reversible entries (staged item must be protected), got %d", rec.ReversibleCount())
+	}
+
+	if err := SaveHistory(histPath, []BatchRecord{rec}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadHistory(histPath)
+	if err != nil || len(loaded) != 1 || loaded[0].ID != rec.ID {
+		t.Fatalf("LoadHistory mismatch: err=%v loaded=%+v", err, loaded)
+	}
+
+	// Tamper with the 2nd archived copy externally -> Undo must skip it safely!
+	var dest1, dest2, dest3 string
+	for _, it := range donePlan {
+		switch it.Source.ID {
+		case f1:
+			dest1 = it.DestFullPath
+		case f2:
+			dest2 = it.DestFullPath
+		case fStaged:
+			dest3 = it.DestFullPath
+		}
+	}
+	if err := os.WriteFile(dest2, []byte("user-edited-photo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	undoSum, err := UndoBatch(context.Background(), loaded[0], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if undoSum.Reverted != 1 || undoSum.Skipped != 2 || undoSum.Failed != 0 {
+		t.Fatalf("unexpected copy undo summary: %+v", undoSum)
+	}
+	if _, err := os.Stat(dest1); !os.IsNotExist(err) {
+		t.Fatalf("expected unchanged copy %s to be removed on undo", dest1)
+	}
+	if _, err := os.Stat(dest2); err != nil {
+		t.Fatalf("expected modified copy %s to be preserved on undo", dest2)
+	}
+	if _, err := os.Stat(dest3); err != nil {
+		t.Fatalf("expected staged-only file %s to be preserved on undo", dest3)
+	}
+
+	// 2. Move mode: Execute -> Undo restores file to original path and prunes empty target dirs!
+	moveSrcDir := t.TempDir()
+	moveDstDir := t.TempDir()
+	mf := filepath.Join(moveSrcDir, "IMG_20260704_110000.jpg")
+	writeDummyFile(t, mf, "move-payload", tShot)
+	mItems := []SourceItem{
+		{ID: mf, OrigName: filepath.Base(mf), OrigExt: ".jpg", LocalPath: mf, Size: 12, CaptureTime: tShot},
+	}
+	cfgMove := Config{TargetDir: moveDstDir, Format: FormatDateTimeSeq, Action: ActionMove}
+	mPlan, _ := BuildPlan(mItems, cfgMove)
+	mDone, mPost, err := Execute(context.Background(), mPlan, cfgMove, nil)
+	if err != nil || mPost.Completed != 1 {
+		t.Fatalf("move execute failed: err=%v post=%+v", err, mPost)
+	}
+	if _, err := os.Stat(mf); !os.IsNotExist(err) {
+		t.Fatalf("expected original file %s to be moved away", mf)
+	}
+
+	mRec := BuildBatchRecord(mDone, mPost, cfgMove, 0)
+	mUndo, err := UndoBatch(context.Background(), mRec, nil)
+	if err != nil || mUndo.Reverted != 1 || mUndo.Failed != 0 {
+		t.Fatalf("move undo failed: err=%v sum=%+v", err, mUndo)
+	}
+	if _, err := os.Stat(mf); err != nil {
+		t.Fatalf("expected moved file to be restored to %s: %v", mf, err)
+	}
+	if _, err := os.Stat(filepath.Join(moveDstDir, "2026")); !os.IsNotExist(err) {
+		t.Fatalf("expected empty 2026/07 subdirectories to be pruned after undo")
+	}
+}
+
+func TestUniversalCompanionPairingRawAndSidecars(t *testing.T) {
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+
+	tLive := time.Date(2026, 9, 12, 14, 30, 0, 0, time.Local)
+	tRaw := time.Date(2026, 9, 12, 15, 0, 0, 0, time.Local)
+
+	// 1. Apple Live Photo + AAE edit sidecar (including IMG_E8888 edited stem matching IMG_8888.AAE)
+	writeDummyFile(t, filepath.Join(srcDir, "IMG_E8888.HEIC"), "heic-edited", tLive)
+	writeDummyFile(t, filepath.Join(srcDir, "IMG_8888.MOV"), "mov-live", tLive)
+	writeDummyFile(t, filepath.Join(srcDir, "IMG_8888.AAE"), "<plist>edit</plist>", tLive)
+
+	// 2. Camera RAW + JPG + double-extension .arw.xmp sidecar
+	writeDummyFile(t, filepath.Join(srcDir, "DSC0042.ARW"), "sony-raw-data", tRaw)
+	writeDummyFile(t, filepath.Join(srcDir, "DSC0042.JPG"), "sony-jpg-data", tRaw)
+	writeDummyFile(t, filepath.Join(srcDir, "DSC0042.ARW.xmp"), "<x:xmpmeta/>", tRaw)
+
+	// Pre-populate a colliding filename in dstDir so the RAW+JPG+XMP group must roll forward to seq 002 together!
+	writeDummyFile(t, filepath.Join(dstDir, "2026", "09", "20260912150000001.jpg"), "pre-existing-other", tRaw)
+
+	items, err := ScanLocalPaths(context.Background(), []string{srcDir}, dstDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 6 {
+		t.Fatalf("expected 6 scanned items (including .aae and .xmp sidecars), got %d", len(items))
+	}
+
+	cfg := Config{
+		TargetDir:      dstDir,
+		Format:         FormatDateTimeSeq,
+		Action:         ActionCopy,
+		SkipDuplicates: true,
+		PairLivePhotos: true,
+	}
+	plan, sum := BuildPlan(items, cfg)
+	if sum.LivePairs != 2 {
+		t.Fatalf("expected 2 companion groups, got %+v", sum)
+	}
+	_, post, err := Execute(context.Background(), plan, cfg, nil)
+	if err != nil || post.Completed != 6 {
+		t.Fatalf("companion execute failed: err=%v post=%+v", err, post)
+	}
+
+	expected := []string{
+		filepath.Join(dstDir, "2026", "09", "20260912143000001.heic"),
+		filepath.Join(dstDir, "2026", "09", "20260912143000001.mov"),
+		filepath.Join(dstDir, "2026", "09", "20260912143000001.aae"),
+		filepath.Join(dstDir, "2026", "09", "20260912150000002.arw"),
+		filepath.Join(dstDir, "2026", "09", "20260912150000002.jpg"),
+		filepath.Join(dstDir, "2026", "09", "20260912150000002.xmp"),
+	}
+	for _, want := range expected {
+		if _, err := os.Stat(want); err != nil {
+			t.Errorf("missing expected paired output %s: %v", want, err)
+		}
+	}
+}
+
+func TestTimeAdjustmentWriteEXIF(t *testing.T) {
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	fp := filepath.Join(srcDir, "trip.jpg")
+	// Minimal valid JPEG without EXIF
+	if err := os.WriteFile(fp, []byte{0xFF, 0xD8, 0xFF, 0xD9}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	origT := time.Date(2026, 11, 30, 22, 0, 0, 0, time.Local)
+	adjT := origT.Add(8 * time.Hour) // crosses into 2026/12/01 06:00:00!
+	items := []SourceItem{
+		{
+			ID: fp, OrigName: "trip.jpg", OrigExt: ".jpg",
+			LocalPath: fp, Size: 4, CaptureTime: adjT, OrigCaptureTime: origT, TimeAdjusted: true,
+		},
+	}
+	cfg := Config{
+		TargetDir:     dstDir,
+		Format:        FormatDateTimeSeq,
+		Action:        ActionCopy,
+		WriteEXIFTime: true,
+	}
+	plan, _ := BuildPlan(items, cfg)
+	if len(plan) != 1 || plan[0].DestRelPath != "2026/12/20261201060000001.jpg" {
+		t.Fatalf("expected shifted Dec destination path, got %+v", plan)
+	}
+	done, post, err := Execute(context.Background(), plan, cfg, nil)
+	if err != nil || post.Completed != 1 {
+		t.Fatalf("execute failed: err=%v post=%+v", err, post)
+	}
+	info, err := os.Stat(done[0].DestFullPath)
+	if err != nil || info.Size() <= 4 {
+		t.Fatalf("expected EXIF APP1 written into archived JPEG, err=%v size=%d", err, info.Size())
+	}
+}

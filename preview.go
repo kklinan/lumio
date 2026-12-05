@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -135,7 +136,7 @@ func (a *app) syncPreviewPresentation(canFitInline bool) {
 	}
 
 	hasSelection := a.selectedRow >= 0 && a.selectedRow < len(a.filteredPlan)
-	wantPopup := a.showPreview && !canFitInline && hasSelection
+	wantPopup := a.showPreview && !canFitInline && hasSelection && !a.showHistoryModal && !a.showSimilarModal && !a.showTimeModal
 	a.previewPopupMode = wantPopup
 
 	if a.win == nil {
@@ -480,6 +481,9 @@ func (a *app) renderPreviewBody(
 					fmt.Sprintf("%s (%s)", it.Source.CaptureTime.Format("2006-01-02 15:04:05"), localizeTimeSource(m, it.Source.TimeSource)),
 				)
 				previewMetaRow(c, t, m.PreviewMetaSize(), fmt.Sprintf("%s · %s", formatBytes(it.Source.Size), localizeStatus(m, it.Status)))
+				if it.Source.CameraLabel != "" {
+					previewMetaRow(c, t, m.PreviewMetaCamera(), it.Source.CameraLabel)
+				}
 				if it.Source.DisplaySource != "" {
 					previewMetaRow(c, t, m.PreviewMetaSource(), it.Source.DisplaySource)
 				}
@@ -491,6 +495,11 @@ func (a *app) renderPreviewBody(
 
 			// Quick actions
 			ui.Column(c).Gap(6).Children(func() {
+				if it.Source.MotionPhoto && targetPath != "" {
+					ui.PrimaryButton(c.Key("preview_motion_btn"), m.PreviewExtractMotion()).OnClick(func() {
+						a.extractAndPlayMotionPhoto(it)
+					})
+				}
 				if targetPath != "" {
 					ui.Button(c.Key("preview_open_btn"), m.PreviewOpenExternal()).OnClick(func() {
 						if a.win != nil {
@@ -533,4 +542,45 @@ func canTrashLocalSource(src organizer.SourceItem) bool {
 		return false
 	}
 	return src.DeviceTransport == "" || src.DeviceTransport == "Mounted"
+}
+
+func (a *app) extractAndPlayMotionPhoto(it organizer.PlanItem) {
+	srcPath := a.previewTargetPath(it)
+	if srcPath == "" {
+		return
+	}
+	m := a.msgs(nil)
+	outDir := filepath.Join(a.stagingParentDir(), fmt.Sprintf(".lumio-motion-%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		a.statusIsErr = true
+		a.statusBanner = m.BannerMotionFailed(err.Error())
+		return
+	}
+	stem := strings.TrimSuffix(it.Source.OrigName, filepath.Ext(it.Source.OrigName))
+	mp4Name := stem + "_motion.mp4"
+	mp4Path := filepath.Join(outDir, mp4Name)
+	if err := metadata.ExtractMotionPhotoVideo(srcPath, mp4Path); err != nil {
+		_ = os.RemoveAll(outDir)
+		a.statusIsErr = true
+		a.statusBanner = m.BannerMotionFailed(err.Error())
+		return
+	}
+	a.stagingDirs = append(a.stagingDirs, outDir)
+	a.statusIsErr = false
+	a.statusBanner = m.BannerMotionExtracted(mp4Name)
+
+	if a.win != nil {
+		if a.previewVideo != nil {
+			a.previewVideo.Close()
+			a.previewVideo = nil
+		}
+		if p, err := video.Open(mp4Path); err == nil {
+			a.previewBitmap = nil
+			p.SetLoop(true).SetMuted(false)
+			p.Play()
+			a.previewVideo = p
+			return
+		}
+		_ = mygo.Shell.OpenPath(mp4Path)
+	}
 }

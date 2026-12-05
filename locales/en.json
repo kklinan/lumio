@@ -515,5 +515,213 @@
     "placeholders": {
       "name": { "type": "String" }
     }
-  }
+  },
+
+  "topHistory": "History",
+  "historyTitle": "Organization History",
+  "historyEmpty": "No organization batches recorded yet.",
+  "historyUndoBtn": "Undo Batch",
+  "historyUndoneBadge": "Undone",
+  "historyNonReversible": "Protected",
+  "historyBatchMeta": "{completed} archived · {duplicates} duplicates · {action}",
+  "@historyBatchMeta": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "duplicates": { "type": "int" },
+      "action": { "type": "String" }
+    }
+  },
+  "historyNonReversibleNote": "Files moved from temporary wireless/USB staging or deleted from a device are never removed on Undo to prevent data loss.",
+  "bannerUndoBtn": "Undo",
+  "confirmUndoTitle": "Undo Organization Batch",
+  "confirmUndoMsg": "{count, plural, one {Revert # archived file from this batch?} other {Revert # archived files from this batch?}}",
+  "@confirmUndoMsg": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "confirmUndoDetail": "Copied files will be removed if unchanged; moved files will be restored to their original paths. Modified files are skipped safely.",
+  "confirmUndoBtn": "Undo",
+  "progressUndoing": "Reverting archived files",
+  "bannerUndoDone": "Undo complete: {reverted} reverted, {skipped} skipped, {failed} failed",
+  "@bannerUndoDone": {
+    "placeholders": {
+      "reverted": { "type": "int" },
+      "skipped": { "type": "int" },
+      "failed": { "type": "int" }
+    }
+  },
+  "bannerUndoNothing": "No files in this batch can be safely reverted",
+
+  "namingCustomTitle": "Custom Template",
+  "namingCustomDesc": "Customize subfolder path & filename with variables",
+  "namingDirTmplLabel": "Folder Template",
+  "namingNameTmplLabel": "Filename Template",
+  "namingVarsHint": "Click a variable to append to filename template:",
+  "namingTmplPreview": "Preview: <Target>/{sample}",
+  "@namingTmplPreview": {
+    "placeholders": {
+      "sample": { "type": "String" }
+    }
+  },
+  "namingTmplInvalid": "Invalid template: {err}",
+  "@namingTmplInvalid": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+  "previewMetaCamera": "Camera",
+
+  "filterSectionToggleShow": "Scan Filters ▸",
+  "filterSectionToggleHide": "Scan Filters ▾",
+  "filterActiveBadge": "{count} active",
+  "@filterActiveBadge": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "filterSkipBundles": "Skip macOS bundles (.app / .photoslibrary)",
+  "filterExcludeTIFF": "Exclude TIFF files",
+  "filterExcludeGIF": "Exclude GIF files",
+  "filterSkipScreenshots": "Skip screenshots",
+  "filterMinSizeKB": "Min size (KB)",
+  "filterDateFrom": "From date (YYYY-MM-DD)",
+  "filterDateTo": "To date (YYYY-MM-DD)",
+  "filterReset": "Reset Filters",
+
+  "colSelect": "Sel",
+  "batchSelectAll": "Select All",
+  "batchClearSel": "Clear Selection",
+  "batchInvertSel": "Invert",
+  "batchSelectedCount": "{count, plural, one {# selected} other {# selected}}",
+  "@batchSelectedCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "batchRemoveBtn": "Remove Selected",
+  "batchTrashBtn": "Trash Local Originals",
+  "confirmBatchTrashTitle": "Move Selected Originals to Trash",
+  "confirmBatchTrashMsg": "{count, plural, one {Move # selected local original file to Trash?} other {Move # selected local original files to Trash?}}",
+  "@confirmBatchTrashMsg": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "confirmBatchTrashDetail": "Only local / mounted originals will be moved to Trash. iPhone and staged wireless files are never deleted.",
+  "bannerBatchRemoved": "{count, plural, one {Removed # item from the list} other {Removed # items from the list}}",
+  "@bannerBatchRemoved": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "bannerBatchTrashed": "Moved {trashed} local originals to Trash ({skipped} protected/skipped)",
+  "@bannerBatchTrashed": {
+    "placeholders": {
+      "trashed": { "type": "int" },
+      "skipped": { "type": "int" }
+    }
+  },
+  "shortcutHint": "Shortcuts: ↑/↓ Navigate · Space Preview · Delete Remove",
+
+  "similarBtn": "Find Similar",
+  "similarTitle": "Similar Photo Deduplication",
+  "similarScanBtn": "Scan Similar Photos",
+  "similarScanning": "Computing perceptual hashes…",
+  "similarSensitivity": "Sensitivity",
+  "similarStrict": "Strict",
+  "similarBalanced": "Balanced",
+  "similarLoose": "Loose",
+  "similarEmpty": "Click \"Scan Similar Photos\" to detect burst shots and compressed duplicates.",
+  "similarNoMatches": "No visually similar photos found at this sensitivity.",
+  "similarFoundSummary": "{groups, plural, one {Found # similar group ({dups} suggested to remove)} other {Found # similar groups ({dups} suggested to remove)}}",
+  "@similarFoundSummary": {
+    "placeholders": {
+      "groups": { "type": "int" },
+      "dups": { "type": "int" }
+    }
+  },
+  "similarRemoveAllBtn": "Remove All Suggested ({count})",
+  "@similarRemoveAllBtn": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "similarKeepBadge": "Keep",
+  "similarDupBadge": "Duplicate",
+  "similarGroupHeader": "Group #{num} ({count} photos)",
+  "@similarGroupHeader": {
+    "placeholders": {
+      "num": { "type": "int" },
+      "count": { "type": "int" }
+    }
+  },
+  "bannerSimilarRemoved": "{count, plural, one {Removed # similar duplicate from the list} other {Removed # similar duplicates from the list}}",
+  "@bannerSimilarRemoved": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "kindSidecar": "Sidecar",
+  "kindMotionPhoto": "Motion Photo",
+  "kindRawPair": "RAW+JPG",
+  "previewExtractMotion": "Play / Extract Motion Video",
+  "bannerMotionExtracted": "Extracted motion video: {name}",
+  "@bannerMotionExtracted": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "bannerMotionFailed": "Failed to extract motion video: {err}",
+  "@bannerMotionFailed": {
+    "placeholders": {
+      "err": { "type": "String" }
+    }
+  },
+
+  "timeAdjustBtn": "Adjust Time…",
+  "menuAdjustTime": "Adjust Capture Time…",
+  "timeModalTitle": "Adjust Capture Time",
+  "timeTargetCount": "{count, plural, one {Adjusting # selected file} other {Adjusting # selected files}}",
+  "@timeTargetCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "timeModeOffset": "Timezone / Offset",
+  "timeModeFixed": "Set Exact Date/Time",
+  "timeOffsetHoursLabel": "Hours (±)",
+  "timeOffsetMinsLabel": "Minutes (±)",
+  "timeFixedLabel": "Date & Time (YYYY-MM-DD HH:MM:SS)",
+  "timeWriteExifTitle": "Write adjusted time into JPEG EXIF",
+  "timeWriteExifDesc": "Losslessly updates EXIF DateTimeOriginal on archived JPEGs without re-encoding",
+  "timePreviewLabel": "Preview: {before} → {after}",
+  "@timePreviewLabel": {
+    "placeholders": {
+      "before": { "type": "String" },
+      "after": { "type": "String" }
+    }
+  },
+  "timeApplyBtn": "Apply Time",
+  "timeResetBtn": "Restore Original",
+  "timeInvalidInput": "Enter a valid date/time (YYYY-MM-DD HH:MM:SS) or non-zero offset",
+  "timeSourceAdjusted": "Adjusted Time",
+  "bannerTimeAdjusted": "{count, plural, one {Adjusted capture time for # file} other {Adjusted capture time for # files}}",
+  "@bannerTimeAdjusted": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "bannerTimeReset": "{count, plural, one {Restored original capture time for # file} other {Restored original capture time for # files}}",
+  "@bannerTimeReset": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+
+  "mobilePreflightSkipped": "Already archived (skipped)",
+  "mobileRetryFailed": "Retry Failed",
+  "mobileChunkRetrying": "Retrying chunk",
+  "mobileDupCountPrefix": "duplicates skipped"
 }

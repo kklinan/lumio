@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,16 +74,76 @@ func (a *app) setLanguage(tag string) {
 }
 
 func (a *app) persistConfig() {
+	filterCopy := a.cfg.Filter
 	saveSettings(persistedSettings{
 		TargetDir:       a.cfg.TargetDir,
 		Format:          a.cfg.Format,
+		DirTemplate:     a.cfg.DirTemplate,
+		NameTemplate:    a.cfg.NameTemplate,
+		Filter:          &filterCopy,
 		Action:          a.cfg.Action,
 		SkipDuplicates:  a.cfg.SkipDuplicates,
 		PairLivePhotos:  a.cfg.PairLivePhotos,
+		WriteEXIFTime:   a.cfg.WriteEXIFTime,
 		AutoOrganizeLAN: a.autoOrganizeLAN,
 		ThemeMode:       a.themeMode,
 		Language:        a.language,
 	})
+	a.syncLANDedupIndex()
+}
+
+func (a *app) syncLANDedupIndex() {
+	bySize := make(map[int64][]string, len(a.sourceItems))
+	for _, s := range a.sourceItems {
+		if s.Size > 0 && s.LocalPath != "" {
+			bySize[s.Size] = append(bySize[s.Size], s.LocalPath)
+		}
+	}
+	a.lanDedupMu.Lock()
+	a.lanTargetDir = strings.TrimSpace(a.cfg.TargetDir)
+	a.lanSourcesBySize = bySize
+	a.lanDedupMu.Unlock()
+}
+
+func (a *app) isDuplicateForLAN(_ string, size int64, quickHash string) bool {
+	if size <= 0 || quickHash == "" {
+		return false
+	}
+	a.lanDedupMu.RLock()
+	targetDir := a.lanTargetDir
+	srcPaths := slices.Clone(a.lanSourcesBySize[size])
+	a.lanDedupMu.RUnlock()
+
+	for _, p := range srcPaths {
+		if h, err := lantransfer.QuickFileHash(p); err == nil && strings.EqualFold(h, quickHash) {
+			return true
+		}
+	}
+	if targetDir == "" {
+		return false
+	}
+	found := false
+	_ = filepath.WalkDir(targetDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || found {
+			return nil
+		}
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") && p != targetDir {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil || info.Size() != size {
+			return nil
+		}
+		if h, herr := lantransfer.QuickFileHash(p); herr == nil && strings.EqualFold(h, quickHash) {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func (a *app) rebuildPlanAsync() {
@@ -163,6 +224,8 @@ func (a *app) applyFilters() {
 	if a.selectedRow >= len(a.filteredPlan) {
 		a.selectedRow = -1
 	}
+	a.pruneCheckedIDs()
+	a.syncLANDedupIndex()
 }
 
 func (a *app) pickSourceDirectory() {
@@ -261,9 +324,10 @@ func (a *app) addLocalPaths(paths []string) {
 		}
 	})
 
+	filterCopy := a.cfg.Filter
 	go func() {
 		defer cancel()
-		items, err := organizer.ScanLocalPaths(ctx, paths, a.cfg.TargetDir, func(ev organizer.ProgressEvent) {
+		items, err := organizer.ScanLocalPathsWithFilter(ctx, paths, a.cfg.TargetDir, filterCopy, func(ev organizer.ProgressEvent) {
 			a.updateUI(func() {
 				a.progress = ev
 			})
@@ -313,6 +377,7 @@ func (a *app) clearItems() {
 	a.filteredPlan = nil
 	a.summary = organizer.Summary{}
 	a.selectedRow = -1
+	clear(a.checkedIDs)
 	a.statusBanner = a.msgs(nil).BannerCleared()
 	a.statusIsErr = false
 }
@@ -554,6 +619,8 @@ func (a *app) ensureLANServer() {
 		return
 	}
 	a.lanServer = srv
+	a.syncLANDedupIndex()
+	srv.SetDuplicateChecker(a.isDuplicateForLAN)
 	a.stagingDirs = append(a.stagingDirs, srv.StageDir())
 	a.selectedLANIP = srv.SelectedIP()
 	a.refreshQRBitmap()
@@ -684,6 +751,12 @@ func (a *app) executeOrganize(planSnapshot []organizer.PlanItem, pending int, de
 			}
 		}
 
+		// Build persistent transaction history record off the UI thread (computes SHA-256 of archived files).
+		var batchRec organizer.BatchRecord
+		if postSum.Completed > 0 {
+			batchRec = organizer.BuildBatchRecord(updatedPlan, postSum, cfgCopy, deviceDeleted)
+		}
+
 		// Summarize LAN-uploaded files that were organized for the mobile receipt.
 		lanDone, lanDup := 0, 0
 		var minDate, maxDate string
@@ -716,6 +789,15 @@ func (a *app) executeOrganize(planSnapshot []organizer.PlanItem, pending int, de
 
 			if a.lanServer != nil && (lanDone > 0 || lanDup > 0) {
 				a.lanServer.RecordOrganized(lanDone, lanDup, minDate, maxDate)
+			}
+
+			if len(batchRec.Entries) > 0 {
+				a.history = append([]organizer.BatchRecord{batchRec}, a.history...)
+				if len(a.history) > 50 {
+					a.history = a.history[:50]
+				}
+				_ = organizer.SaveHistory(historyFilePath(), a.history)
+				a.lastBatchID = batchRec.ID
 			}
 
 			// Sync local paths of moved/deleted items so subsequent re-plans don't reference moved-away paths.
@@ -798,4 +880,380 @@ var errors = cancelCheck{}
 
 func (cancelCheck) IsCanceled(err error) bool {
 	return err == context.Canceled || strings.Contains(err.Error(), "context canceled")
+}
+
+// --- Transaction History & Safe Undo (v1.1 Epic 1) ---
+
+func (a *app) findBatchByID(id string) (organizer.BatchRecord, bool) {
+	if id == "" {
+		return organizer.BatchRecord{}, false
+	}
+	for _, rec := range a.history {
+		if rec.ID == id {
+			return rec, true
+		}
+	}
+	return organizer.BatchRecord{}, false
+}
+
+func (a *app) confirmUndoBatch(rec organizer.BatchRecord) {
+	if a.busy {
+		return
+	}
+	m := a.msgs(nil)
+	if rec.Undone || rec.ReversibleCount() == 0 {
+		a.statusIsErr = false
+		a.statusBanner = m.BannerUndoNothing()
+		return
+	}
+	if a.win == nil {
+		a.executeUndoBatch(rec)
+		return
+	}
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             a.win,
+			Type:               mygo.MessageWarning,
+			Title:              m.ConfirmUndoTitle(),
+			Message:            m.ConfirmUndoMsg(rec.ReversibleCount()),
+			Detail:             m.ConfirmUndoDetail(),
+			Buttons:            []string{m.ConfirmCancelBtn(), m.ConfirmUndoBtn()},
+			DefaultButton:      0,
+			CancelButton:       0,
+			DestructiveButtons: []int{1},
+		})
+		if err != nil || res.Button != 1 {
+			return
+		}
+		a.updateUI(func() {
+			a.executeUndoBatch(rec)
+		})
+	}()
+}
+
+func (a *app) executeUndoBatch(rec organizer.BatchRecord) {
+	if a.busy {
+		return
+	}
+	m := a.msgs(nil)
+	if rec.Undone || rec.ReversibleCount() == 0 {
+		a.statusIsErr = false
+		a.statusBanner = m.BannerUndoNothing()
+		return
+	}
+
+	applyOutcome := func(sum organizer.UndoSummary, undoErr error) {
+		a.busy = false
+		a.cancelJob = nil
+
+		if undoErr == nil {
+			now := time.Now()
+			for i := range a.history {
+				if a.history[i].ID == rec.ID {
+					a.history[i].Undone = true
+					a.history[i].UndoneAt = now
+					break
+				}
+			}
+			_ = organizer.SaveHistory(historyFilePath(), a.history)
+			if a.lastBatchID == rec.ID {
+				a.lastBatchID = ""
+			}
+
+			// Restore SourceItem.LocalPath for moved files that were moved back to their original paths.
+			restoredByID := make(map[string]organizer.OpEntry, len(rec.Entries))
+			for _, e := range rec.Entries {
+				if e.Reversible && e.Action == organizer.ActionMove && e.SrcPath != "" {
+					if _, err := os.Stat(e.SrcPath); err == nil {
+						restoredByID[e.SourceID] = e
+					}
+				}
+			}
+			for i := range a.sourceItems {
+				if e, ok := restoredByID[a.sourceItems[i].ID]; ok {
+					a.sourceItems[i].LocalPath = e.SrcPath
+				}
+			}
+		}
+
+		a.clearPreviewMedia()
+		if a.win != nil {
+			a.rebuildPlanAsync()
+		} else {
+			a.rebuildPlanSync()
+		}
+
+		mDone := a.msgs(nil)
+		if undoErr != nil {
+			a.statusIsErr = true
+			a.statusBanner = mDone.BannerOrganizeError(undoErr.Error())
+			return
+		}
+		a.statusIsErr = sum.Failed > 0
+		a.statusBanner = mDone.BannerUndoDone(sum.Reverted, sum.Skipped, sum.Failed)
+	}
+
+	if a.win == nil {
+		sum, err := organizer.UndoBatch(context.Background(), rec, nil)
+		applyOutcome(sum, err)
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	a.busy = true
+	a.cancelJob = cancel
+	a.progress = organizer.ProgressEvent{
+		Phase: m.ProgressUndoing(),
+		Total: len(rec.Entries),
+	}
+
+	go func() {
+		defer cancel()
+		sum, err := organizer.UndoBatch(ctx, rec, func(ev organizer.ProgressEvent) {
+			a.updateUI(func() {
+				ev.Phase = a.msgs(nil).ProgressUndoing()
+				a.progress = ev
+			})
+		})
+		a.updateUI(func() {
+			applyOutcome(sum, err)
+		})
+	}()
+}
+
+// --- Scan Filters (v1.1 Epic 3) ---
+
+func (a *app) activeFilterCount() int {
+	f := a.cfg.Filter
+	n := 0
+	if f.ExcludeTIFF {
+		n++
+	}
+	if f.ExcludeGIF {
+		n++
+	}
+	if f.SkipScreenshots {
+		n++
+	}
+	if f.MinSizeKB > 0 {
+		n++
+	}
+	if strings.TrimSpace(f.DateFrom) != "" {
+		n++
+	}
+	if strings.TrimSpace(f.DateTo) != "" {
+		n++
+	}
+	return n
+}
+
+func (a *app) resetFilters() {
+	a.cfg.Filter = organizer.DefaultFilterConfig()
+	a.minSizeStr = ""
+	a.persistConfig()
+	if a.win != nil {
+		a.rebuildPlanAsync()
+	} else {
+		a.rebuildPlanSync()
+	}
+}
+
+// --- Multi-Select & Batch Actions (v1.1 Epic 4) ---
+
+func (a *app) isChecked(id string) bool {
+	return a.checkedIDs != nil && a.checkedIDs[id]
+}
+
+func (a *app) toggleCheck(id string) {
+	if id == "" {
+		return
+	}
+	if a.checkedIDs == nil {
+		a.checkedIDs = make(map[string]bool)
+	}
+	if a.checkedIDs[id] {
+		delete(a.checkedIDs, id)
+	} else {
+		a.checkedIDs[id] = true
+	}
+}
+
+func (a *app) pruneCheckedIDs() {
+	if len(a.checkedIDs) == 0 {
+		return
+	}
+	valid := make(map[string]bool, len(a.sourceItems))
+	for _, s := range a.sourceItems {
+		valid[s.ID] = true
+	}
+	for id := range a.checkedIDs {
+		if !valid[id] {
+			delete(a.checkedIDs, id)
+		}
+	}
+}
+
+func (a *app) selectAllFiltered() {
+	if a.checkedIDs == nil {
+		a.checkedIDs = make(map[string]bool, len(a.filteredPlan))
+	}
+	for _, it := range a.filteredPlan {
+		a.checkedIDs[it.Source.ID] = true
+	}
+}
+
+func (a *app) clearSelection() {
+	clear(a.checkedIDs)
+}
+
+func (a *app) invertSelection() {
+	if a.checkedIDs == nil {
+		a.checkedIDs = make(map[string]bool, len(a.filteredPlan))
+	}
+	for _, it := range a.filteredPlan {
+		id := it.Source.ID
+		if a.checkedIDs[id] {
+			delete(a.checkedIDs, id)
+		} else {
+			a.checkedIDs[id] = true
+		}
+	}
+}
+
+func (a *app) checkedFilteredItems() []organizer.PlanItem {
+	if len(a.checkedIDs) == 0 {
+		return nil
+	}
+	out := make([]organizer.PlanItem, 0, len(a.checkedIDs))
+	for _, it := range a.filteredPlan {
+		if a.checkedIDs[it.Source.ID] {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func (a *app) batchRemoveChecked() {
+	if a.busy {
+		return
+	}
+	selected := a.checkedFilteredItems()
+	if len(selected) == 0 {
+		return
+	}
+	removeSet := make(map[string]bool, len(selected))
+	for _, it := range selected {
+		removeSet[it.Source.ID] = true
+		delete(a.checkedIDs, it.Source.ID)
+	}
+	kept := make([]organizer.SourceItem, 0, len(a.sourceItems))
+	removed := 0
+	for _, s := range a.sourceItems {
+		if removeSet[s.ID] {
+			if s.DeleteStaged && s.LocalPath != "" {
+				_ = os.Remove(s.LocalPath)
+			}
+			removed++
+			continue
+		}
+		kept = append(kept, s)
+	}
+	a.sourceItems = kept
+	a.clearPreviewMedia()
+	if a.win != nil {
+		a.rebuildPlanAsync()
+	} else {
+		a.rebuildPlanSync()
+	}
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerBatchRemoved(removed)
+}
+
+func (a *app) confirmBatchTrashChecked() {
+	if a.busy {
+		return
+	}
+	selected := a.checkedFilteredItems()
+	if len(selected) == 0 {
+		return
+	}
+	trashable := 0
+	for _, it := range selected {
+		if canTrashLocalSource(it.Source) {
+			trashable++
+		}
+	}
+	if trashable == 0 {
+		a.statusIsErr = false
+		a.statusBanner = a.msgs(nil).BannerBatchTrashed(0, len(selected))
+		return
+	}
+	if a.win == nil {
+		a.executeBatchTrashChecked()
+		return
+	}
+	m := a.msgs(nil)
+	go func() {
+		res, err := mygo.Dialog.Message(mygo.MessageOptions{
+			Parent:             a.win,
+			Type:               mygo.MessageWarning,
+			Title:              m.ConfirmBatchTrashTitle(),
+			Message:            m.ConfirmBatchTrashMsg(trashable),
+			Detail:             m.ConfirmBatchTrashDetail(),
+			Buttons:            []string{m.ConfirmCancelBtn(), m.ConfirmDeleteBtn()},
+			DefaultButton:      0,
+			CancelButton:       0,
+			DestructiveButtons: []int{1},
+		})
+		if err != nil || res.Button != 1 {
+			return
+		}
+		a.updateUI(func() {
+			a.executeBatchTrashChecked()
+		})
+	}()
+}
+
+func (a *app) executeBatchTrashChecked() {
+	if a.busy {
+		return
+	}
+	selected := a.checkedFilteredItems()
+	if len(selected) == 0 {
+		return
+	}
+	a.clearPreviewMedia()
+	trashedIDs := make(map[string]bool)
+	trashed := 0
+	skipped := 0
+	for _, it := range selected {
+		if !canTrashLocalSource(it.Source) {
+			skipped++
+			continue
+		}
+		if err := trashFileSafe(it.Source.LocalPath, a.win != nil); err != nil {
+			skipped++
+			continue
+		}
+		trashedIDs[it.Source.ID] = true
+		delete(a.checkedIDs, it.Source.ID)
+		trashed++
+	}
+	if trashed > 0 {
+		kept := make([]organizer.SourceItem, 0, len(a.sourceItems))
+		for _, s := range a.sourceItems {
+			if trashedIDs[s.ID] {
+				continue
+			}
+			kept = append(kept, s)
+		}
+		a.sourceItems = kept
+		if a.win != nil {
+			a.rebuildPlanAsync()
+		} else {
+			a.rebuildPlanSync()
+		}
+	}
+	a.statusIsErr = false
+	a.statusBanner = a.msgs(nil).BannerBatchTrashed(trashed, skipped)
 }

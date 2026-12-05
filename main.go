@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -14,6 +16,7 @@ import (
 	"lumio/internal/lantransfer"
 	"lumio/internal/metadata"
 	"lumio/internal/organizer"
+	"lumio/internal/similarity"
 	"lumio/locales"
 )
 
@@ -28,10 +31,44 @@ type app struct {
 
 	// UI navigation & selection states
 	sourceTab   int // 0: 本地目录, 1: USB 手机直连, 2: 扫码无线传图
-	formatIdx   int // 0: 年月日时分秒+序号, 1: 年月日+序号
+	formatIdx   int // 0: 年月日时分秒+序号, 1: 年月日+序号, 2: 自定义模板
 	actionIdx   int // 0: 复制, 1: 移动
 	filterTab   int // 0: 全部, 1: 照片, 2: 视频, 3: 实况配对, 4: 重复跳过, 5: 已完成
 	searchQuery string
+
+	// History & undo (v1.1 Epic 1)
+	history          []organizer.BatchRecord
+	lastBatchID      string
+	showHistoryModal bool
+	historyScroll    ui.ScrollState
+
+	// Scan filters & multi-select (v1.1 Epics 3 & 4)
+	showFilters bool
+	minSizeStr  string
+	checkedIDs  map[string]bool
+
+	// Similar photo deduplication (v1.2 Epic 5)
+	showSimilarModal bool
+	similarScanning  bool
+	similarScanned   bool
+	similarSensIdx   int // 0: strict (<=4), 1: balanced (<=6), 2: loose (<=10)
+	similarGroups    []similarity.SimilarGroup
+	similarScroll    ui.ScrollState
+	similarDone      int
+	similarTotal     int
+
+	// Batch capture time calibration (v1.2 Epic 7)
+	showTimeModal   bool
+	timeTargetIDs   []string
+	timeMode        int // 0: offset, 1: fixed date/time
+	timeOffsetHours string
+	timeOffsetMins  string
+	timeFixedStr    string
+
+	// Race-free LAN preflight dedup index (v1.2 Epic 8)
+	lanDedupMu       sync.RWMutex
+	lanTargetDir     string
+	lanSourcesBySize map[int64][]string
 
 	// Local, USB, and LAN sources
 	localRoots     []string
@@ -91,26 +128,46 @@ type app struct {
 func newApp() *app {
 	st := loadSettings()
 	fmtIdx := 0
-	if st.Format == organizer.FormatDateSeq {
+	switch st.Format {
+	case organizer.FormatDateSeq:
 		fmtIdx = 1
+	case organizer.FormatCustom:
+		fmtIdx = 2
 	}
 	actIdx := 0
 	if st.Action == organizer.ActionMove {
 		actIdx = 1
 	}
+	filterCfg := organizer.DefaultFilterConfig()
+	if st.Filter != nil {
+		filterCfg = *st.Filter
+	}
+	minSizeText := ""
+	if filterCfg.MinSizeKB > 0 {
+		minSizeText = strconv.FormatInt(filterCfg.MinSizeKB, 10)
+	}
+	hist, _ := organizer.LoadHistory(historyFilePath())
 	a := &app{
 		cfg: organizer.Config{
 			TargetDir:      st.TargetDir,
 			Format:         st.Format,
+			DirTemplate:    st.DirTemplate,
+			NameTemplate:   st.NameTemplate,
+			Filter:         filterCfg,
 			Action:         st.Action,
 			SkipDuplicates: st.SkipDuplicates,
 			PairLivePhotos: st.PairLivePhotos,
+			WriteEXIFTime:  st.WriteEXIFTime,
 		},
-		autoOrganizeLAN: st.AutoOrganizeLAN,
-		themeMode:       st.ThemeMode,
-		language:        st.Language,
-		formatIdx:       fmtIdx,
+		autoOrganizeLAN:       st.AutoOrganizeLAN,
+		themeMode:             st.ThemeMode,
+		language:              st.Language,
+		formatIdx:             fmtIdx,
 		actionIdx:             actIdx,
+		history:               hist,
+		minSizeStr:            minSizeText,
+		checkedIDs:            make(map[string]bool),
+		similarSensIdx:        1, // Balanced (<= 6)
 		selectedRow:           -1,
 		showPreview:           true,
 		previewInlineSplitPct: 48,
@@ -119,6 +176,14 @@ func newApp() *app {
 	}
 	a.usbDiagnostic = devices.DiagnosticSummaryIn(a.activeLocale(nil))
 	return a
+}
+
+func (a *app) rebuildPlan() {
+	if a.win != nil {
+		a.rebuildPlanAsync()
+	} else {
+		a.rebuildPlanSync()
+	}
 }
 
 func (a *app) applyTheme(c *ui.Context) {
@@ -143,6 +208,39 @@ func (a *app) view(c *ui.Context) {
 	t := c.Theme()
 	m := a.msgs(c)
 
+	// Workspace keyboard quick-culling shortcuts (yields automatically while typing in inputs or modals).
+	if !c.FocusTakesText() && !a.showHistoryModal && !a.showSimilarModal && !a.showTimeModal && len(a.filteredPlan) > 0 {
+		if c.Shortcut(0, ui.KeySpace) {
+			a.showPreview = !a.showPreview
+			if !a.showPreview {
+				a.previewPopupMode = false
+				a.closePreviewWindowForDock()
+				a.clearPreviewMedia()
+			} else if a.selectedRow < 0 {
+				a.selectedRow = 0
+			}
+		}
+		if c.Shortcut(0, ui.KeyUp) {
+			if a.selectedRow < 0 {
+				a.selectedRow = 0
+			} else {
+				a.stepPreviewSelection(-1)
+			}
+		}
+		if c.Shortcut(0, ui.KeyDown) {
+			if a.selectedRow < 0 {
+				a.selectedRow = 0
+			} else {
+				a.stepPreviewSelection(1)
+			}
+		}
+		if !a.busy && (c.Shortcut(0, ui.KeyDelete) || c.Shortcut(0, ui.KeyBackspace)) {
+			if a.selectedRow >= 0 && a.selectedRow < len(a.filteredPlan) {
+				a.removePlanItem(a.filteredPlan[a.selectedRow])
+			}
+		}
+	}
+
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		a.renderTopBar(c, t, m)
 		ui.Divider(c)
@@ -155,7 +253,10 @@ func (a *app) view(c *ui.Context) {
 		})
 	})
 
-	if a.win == nil && a.previewPopupMode {
+	a.renderHistoryModal(c, t, m)
+	a.renderSimilarModal(c, t, m)
+	a.renderTimeModal(c, t, m)
+	if a.win == nil {
 		a.renderPreviewModal(c, t, m)
 	}
 }
@@ -203,6 +304,10 @@ func (a *app) renderTopBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
 			})
 		}
 
+		ui.Button(c.Key("top_history_btn"), m.TopHistory()).OnClick(func() {
+			a.showHistoryModal = true
+		})
+
 		ui.PopoverMenuButton(c.Key("lang_menu"), a.languageButtonLabel(m), func(menu *ui.Menu) {
 			if menu.Item(m.LangAuto()).Radio(a.language == "").Chosen() {
 				a.setLanguage("")
@@ -233,6 +338,7 @@ func (a *app) renderLeftSidebar(c *ui.Context, t *ui.Theme, m locales.Messages) 
 			a.renderSourceCard(c, t, m)
 			a.renderTargetCard(c, t, m)
 			a.renderNamingCard(c, t, m)
+			a.renderFilterCard(c, t, m)
 		})
 
 		ui.Divider(c)
@@ -515,15 +621,70 @@ func (a *app) renderNamingCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
 				m.NamingDateTitle(),
 				m.NamingDateDesc(),
 			)
+			a.renderFormatOption(c, t, 2,
+				m.NamingCustomTitle(),
+				m.NamingCustomDesc(),
+			)
 		})
 		if a.formatIdx != prevFmt {
-			if a.formatIdx == 1 {
+			switch a.formatIdx {
+			case 1:
 				a.cfg.Format = organizer.FormatDateSeq
-			} else {
+			case 2:
+				a.cfg.Format = organizer.FormatCustom
+				if strings.TrimSpace(a.cfg.DirTemplate) == "" {
+					a.cfg.DirTemplate = organizer.DefaultDirTemplate
+				}
+				if strings.TrimSpace(a.cfg.NameTemplate) == "" {
+					a.cfg.NameTemplate = organizer.DefaultNameTemplate
+				}
+			default:
 				a.cfg.Format = organizer.FormatDateTimeSeq
 			}
 			a.persistConfig()
-			a.rebuildPlanAsync()
+			a.rebuildPlan()
+		}
+
+		if a.formatIdx == 2 {
+			ui.Column(c).Gap(6).Padding(9, 10).Radius(8).Background(t.Background).Border(1, t.Border).Children(func() {
+				ui.Text(c, m.NamingDirTmplLabel()).FontSize(11).TextColor(t.TextMuted)
+				if ui.TextInput(c.Key("dir_tmpl_input"), &a.cfg.DirTemplate).
+					Placeholder(organizer.DefaultDirTemplate).
+					Label(m.NamingDirTmplLabel()).
+					Disabled(a.busy).Changed() {
+					a.persistConfig()
+					a.rebuildPlan()
+				}
+
+				ui.Text(c, m.NamingNameTmplLabel()).FontSize(11).TextColor(t.TextMuted)
+				if ui.TextInput(c.Key("name_tmpl_input"), &a.cfg.NameTemplate).
+					Placeholder(organizer.DefaultNameTemplate).
+					Label(m.NamingNameTmplLabel()).
+					Disabled(a.busy).Changed() {
+					a.persistConfig()
+					a.rebuildPlan()
+				}
+
+				ui.Text(c, m.NamingVarsHint()).FontSize(10.5).TextColor(t.TextMuted)
+				ui.Row(c).Wrap().Gap(4).Children(func() {
+					for _, token := range organizer.TemplateVariables {
+						tok := token
+						ui.Button(c.Key("var_"+tok), tok).Disabled(a.busy).OnClick(func() {
+							a.cfg.NameTemplate += tok
+							a.persistConfig()
+							a.rebuildPlan()
+						})
+					}
+				})
+
+				if err := organizer.ValidateTemplates(a.cfg.DirTemplate, a.cfg.NameTemplate); err != nil {
+					ui.Text(c, m.NamingTmplInvalid(err.Error())).FontSize(11).TextColor(t.Danger)
+				} else {
+					sampleNow := time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local)
+					ui.Text(c, m.NamingTmplPreview(organizer.FormatSamplePath(a.cfg, sampleNow, 1))).
+						FontSize(11).TextColor(t.Accent).SingleLine()
+				}
+			})
 		}
 
 		ui.Divider(c)
@@ -628,11 +789,108 @@ func (a *app) renderBottomCTA(c *ui.Context, t *ui.Theme, m locales.Messages) {
 		if pendingCount > 0 {
 			btnLabel = m.CtaStartCount(pendingCount)
 		}
-		canStart := pendingCount > 0 && strings.TrimSpace(a.cfg.TargetDir) != "" && !a.rebuildingPlan
+		tmplValid := a.cfg.Format != organizer.FormatCustom ||
+			organizer.ValidateTemplates(a.cfg.DirTemplate, a.cfg.NameTemplate) == nil
+		canStart := pendingCount > 0 && strings.TrimSpace(a.cfg.TargetDir) != "" && !a.rebuildingPlan && tmplValid
 		ui.PrimaryButton(c.Key("start_organize_btn"), btnLabel).
 			Height(38).
 			Disabled(!canStart).
 			OnClick(a.startOrganize)
+	})
+}
+
+func (a *app) renderFilterCard(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	ui.Column(c).Padding(11, 14).Gap(8).Radius(10).Background(t.Surface).Border(1, t.Border).Children(func() {
+		active := a.activeFilterCount()
+		toggleLabel := m.FilterSectionToggleShow()
+		if a.showFilters {
+			toggleLabel = m.FilterSectionToggleHide()
+		}
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Button(c.Key("toggle_filters_btn"), toggleLabel).OnClick(func() {
+				a.showFilters = !a.showFilters
+			})
+			if active > 0 {
+				ui.Badge(c, m.FilterActiveBadge(active))
+			}
+			ui.Spacer(c)
+			if a.showFilters && (active > 0 || !a.cfg.Filter.SkipMacOSBundles) {
+				ui.Button(c.Key("reset_filters_btn"), m.FilterReset()).Disabled(a.busy).OnClick(a.resetFilters)
+			}
+		})
+
+		if !a.showFilters {
+			return
+		}
+
+		ui.Divider(c)
+
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Text(c, m.FilterSkipBundles()).FontSize(11.5).Grow(1)
+			if ui.Switch(c.Key("flt_bundles_sw"), &a.cfg.Filter.SkipMacOSBundles).Label(m.FilterSkipBundles()).Disabled(a.busy).Changed() {
+				a.persistConfig()
+			}
+		})
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Text(c, m.FilterExcludeTIFF()).FontSize(11.5).Grow(1)
+			if ui.Switch(c.Key("flt_tiff_sw"), &a.cfg.Filter.ExcludeTIFF).Label(m.FilterExcludeTIFF()).Disabled(a.busy).Changed() {
+				a.persistConfig()
+				a.rebuildPlan()
+			}
+		})
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Text(c, m.FilterExcludeGIF()).FontSize(11.5).Grow(1)
+			if ui.Switch(c.Key("flt_gif_sw"), &a.cfg.Filter.ExcludeGIF).Label(m.FilterExcludeGIF()).Disabled(a.busy).Changed() {
+				a.persistConfig()
+				a.rebuildPlan()
+			}
+		})
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Text(c, m.FilterSkipScreenshots()).FontSize(11.5).Grow(1)
+			if ui.Switch(c.Key("flt_screen_sw"), &a.cfg.Filter.SkipScreenshots).Label(m.FilterSkipScreenshots()).Disabled(a.busy).Changed() {
+				a.persistConfig()
+				a.rebuildPlan()
+			}
+		})
+
+		ui.Column(c).Gap(4).Children(func() {
+			ui.Text(c, m.FilterMinSizeKB()).FontSize(11).TextColor(t.TextMuted)
+			if ui.TextInput(c.Key("flt_min_size"), &a.minSizeStr).
+				Placeholder("0").
+				Label(m.FilterMinSizeKB()).
+				Disabled(a.busy).Changed() {
+				v, err := strconv.ParseInt(strings.TrimSpace(a.minSizeStr), 10, 64)
+				if err != nil || v < 0 {
+					v = 0
+				}
+				a.cfg.Filter.MinSizeKB = v
+				a.persistConfig()
+				a.rebuildPlan()
+			}
+		})
+
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Column(c).Gap(3).Grow(1).Children(func() {
+				ui.Text(c, m.FilterDateFrom()).FontSize(10.5).TextColor(t.TextMuted)
+				if ui.TextInput(c.Key("flt_date_from"), &a.cfg.Filter.DateFrom).
+					Placeholder("2026-01-01").
+					Label(m.FilterDateFrom()).
+					Disabled(a.busy).Changed() {
+					a.persistConfig()
+					a.rebuildPlan()
+				}
+			})
+			ui.Column(c).Gap(3).Grow(1).Children(func() {
+				ui.Text(c, m.FilterDateTo()).FontSize(10.5).TextColor(t.TextMuted)
+				if ui.TextInput(c.Key("flt_date_to"), &a.cfg.Filter.DateTo).
+					Placeholder("2026-12-31").
+					Label(m.FilterDateTo()).
+					Disabled(a.busy).Changed() {
+					a.persistConfig()
+					a.rebuildPlan()
+				}
+			})
+		})
 	})
 }
 
@@ -647,6 +905,9 @@ func (a *app) renderRightWorkspace(c *ui.Context, t *ui.Theme, m locales.Message
 		}
 
 		a.renderTableToolbar(c, t, m)
+		if len(a.filteredPlan) > 0 {
+			a.renderBatchBar(c, t, m)
+		}
 
 		if len(a.sourceItems) == 0 {
 			a.syncPreviewPresentation(true)
@@ -726,8 +987,99 @@ func (a *app) renderStatusBanner(c *ui.Context, t *ui.Theme, m locales.Messages)
 	ui.Row(c).Padding(9, 12).Gap(8).Radius(8).Background(accent.Alpha(0.1)).Border(1, accent.Alpha(0.35)).Children(func() {
 		ui.Icon(c, iconCheckCircle).FontSize(15).TextColor(accent)
 		ui.Text(c, a.statusBanner).FontSize(12).Grow(1)
+		if !a.statusIsErr && a.lastBatchID != "" {
+			if rec, ok := a.findBatchByID(a.lastBatchID); ok && !rec.Undone && rec.ReversibleCount() > 0 {
+				ui.Button(c.Key("banner_undo_btn"), m.BannerUndoBtn()).Disabled(a.busy).OnClick(func() {
+					a.confirmUndoBatch(rec)
+				})
+			}
+		}
 		if ui.Button(c, m.BannerClose()).Clicked() {
 			a.statusBanner = ""
+		}
+	})
+}
+
+func (a *app) renderHistoryModal(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	ui.Modal(c.Key("history_modal"), &a.showHistoryModal, func() {
+		ui.Column(c).Width(560).Height(460).Padding(16).Gap(10).Children(func() {
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Text(c, m.HistoryTitle()).FontSize(15).Bold().Grow(1)
+				ui.Button(c.Key("history_close_btn"), m.BannerClose()).OnClick(func() {
+					a.showHistoryModal = false
+				})
+			})
+			ui.Text(c, m.HistoryNonReversibleNote()).FontSize(11).TextColor(t.TextMuted)
+			ui.Divider(c)
+
+			if len(a.history) == 0 {
+				ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
+					ui.Text(c, m.HistoryEmpty()).FontSize(12.5).TextColor(t.TextMuted)
+				})
+				return
+			}
+
+			ui.Scroll(c.Key("history_scroll")).TrackScroll(&a.historyScroll).Grow(1).Gap(8).Children(func() {
+				for _, rec := range a.history {
+					batch := rec
+					actLabel := m.NamingActionCopy()
+					if batch.Action == organizer.ActionMove {
+						actLabel = m.NamingActionMove()
+					}
+					ui.Column(c.Key("hist_"+batch.ID)).Padding(10, 12).Gap(5).Radius(8).
+						Background(t.Surface).Border(1, t.Border).Children(func() {
+						ui.Row(c).Gap(8).Children(func() {
+							ui.Text(c, batch.CreatedAt.In(time.Local).Format("2006-01-02 15:04:05")).FontSize(12.5).Bold().Grow(1)
+							if batch.Undone {
+								ui.Badge(c, m.HistoryUndoneBadge())
+							} else if batch.ReversibleCount() == 0 {
+								ui.Badge(c, m.HistoryNonReversible())
+							} else {
+								ui.Button(c.Key("undo_"+batch.ID), m.HistoryUndoBtn()).Disabled(a.busy).OnClick(func() {
+									a.confirmUndoBatch(batch)
+								})
+							}
+						})
+						ui.Text(c, m.HistoryBatchMeta(batch.Completed, batch.Duplicates, actLabel)).FontSize(11.5).TextColor(t.Text)
+						ui.Text(c, batch.TargetDir).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					})
+				}
+			})
+		})
+	})
+}
+
+func (a *app) renderBatchBar(c *ui.Context, t *ui.Theme, m locales.Messages) {
+	checked := a.checkedFilteredItems()
+	checkedCount := len(checked)
+	trashable := 0
+	for _, it := range checked {
+		if canTrashLocalSource(it.Source) {
+			trashable++
+		}
+	}
+
+	ui.Row(c).Gap(8).Children(func() {
+		ui.Button(c.Key("batch_sel_all"), m.BatchSelectAll()).Disabled(a.busy).OnClick(a.selectAllFiltered)
+		ui.Button(c.Key("batch_sel_inv"), m.BatchInvertSel()).Disabled(a.busy).OnClick(a.invertSelection)
+		if checkedCount > 0 {
+			ui.Button(c.Key("batch_sel_clear"), m.BatchClearSel()).Disabled(a.busy).OnClick(a.clearSelection)
+			ui.Badge(c, m.BatchSelectedCount(checkedCount))
+			ui.Spacer(c)
+			ui.Button(c.Key("batch_time_btn"), m.TimeAdjustBtn()).Disabled(a.busy).OnClick(func() {
+				ids := make([]string, 0, len(checked))
+				for _, it := range checked {
+					ids = append(ids, it.Source.ID)
+				}
+				a.openTimeAdjustModal(ids)
+			})
+			ui.Button(c.Key("batch_remove_btn"), m.BatchRemoveBtn()).Disabled(a.busy).OnClick(a.batchRemoveChecked)
+			if trashable > 0 {
+				ui.Button(c.Key("batch_trash_btn"), m.BatchTrashBtn()).Disabled(a.busy).OnClick(a.confirmBatchTrashChecked)
+			}
+		} else {
+			ui.Spacer(c)
+			ui.Text(c, m.ShortcutHint()).FontSize(11).TextColor(t.TextMuted).SingleLine()
 		}
 	})
 }
@@ -749,6 +1101,12 @@ func (a *app) renderTableToolbar(c *ui.Context, t *ui.Theme, m locales.Messages)
 			Label(m.SearchLabel()).
 			Width(220).Changed() {
 			a.applyFilters()
+		}
+
+		if len(a.sourceItems) >= 2 {
+			ui.Button(c.Key("find_similar_btn"), m.SimilarBtn()).Disabled(a.busy).OnClick(func() {
+				a.showSimilarModal = true
+			})
 		}
 
 		previewBtnLabel := m.PreviewToggleShow()
@@ -783,7 +1141,7 @@ func (a *app) renderEmptyWorkspace(c *ui.Context, t *ui.Theme, m locales.Message
 		})
 		ui.Text(c, m.EmptyTitle()).FontSize(16).Bold()
 		sampleNow := time.Date(2026, 11, 26, 9, 41, 1, 0, time.Local)
-		ui.Text(c, m.EmptyRulePreview(organizer.FormatSample(a.cfg.Format, sampleNow, 1))).
+		ui.Text(c, m.NamingTmplPreview(organizer.FormatSamplePath(a.cfg, sampleNow, 1))).
 			FontSize(12.5).TextColor(t.TextMuted)
 
 		ui.Row(c).Gap(10).Margin(6, 0, 0, 0).Children(func() {
@@ -802,6 +1160,7 @@ func (a *app) renderEmptyWorkspace(c *ui.Context, t *ui.Theme, m locales.Message
 
 func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme, m locales.Messages) {
 	cols := []ui.TableColumn{
+		{ID: "sel", Title: m.ColSelect(), Width: 36, Fixed: true, Align: ui.Center},
 		{ID: "kind", Title: m.ColKind(), Width: 84, Fixed: true},
 		{ID: "orig", Title: m.ColOrig(), Width: 175},
 		{ID: "time", Title: m.ColTime(), Width: 215},
@@ -834,6 +1193,9 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme, m locales.Messages) {
 			}
 		}
 		menu.Separator()
+		if menu.Item(m.MenuAdjustTime()).Disabled(a.busy).Chosen() {
+			a.openTimeAdjustModal([]string{it.Source.ID})
+		}
 		if menu.Item(m.MenuRemoveFromList()).Disabled(a.busy).Chosen() {
 			a.removePlanItem(it)
 		}
@@ -864,25 +1226,64 @@ func (a *app) renderPlanTable(c *ui.Context, t *ui.Theme, m locales.Messages) {
 
 			switch col {
 			case 0:
+				checked := a.isChecked(it.Source.ID)
+				id := it.Source.ID
+				borderCol := t.Border
+				if selected {
+					borderCol = t.AccentText.Alpha(0.8)
+				}
+				fillCol := t.Accent
+				checkCol := t.AccentText
+				if selected && checked {
+					fillCol = t.AccentText
+					checkCol = t.Accent
+				}
+				ui.Box(c.Key("chk_"+id)).
+					Size(16, 16).
+					Radius(4).
+					Role(ui.RoleCheckBox).
+					Checked(checked).
+					Label(it.Source.OrigName).
+					Cursor(ui.CursorPointer).
+					OnClick(func() {
+						a.toggleCheck(id)
+					}).
+					Draw(func(p *ui.Painter, r ui.Rect) {
+						if checked {
+							p.Fill(r, fillCol, 4)
+							p.Line(r.X+3.5, r.Y+8.2, r.X+6.8, r.Y+11.5, 1.8, checkCol)
+							p.Line(r.X+6.8, r.Y+11.5, r.X+12.5, r.Y+4.8, 1.8, checkCol)
+						} else {
+							p.Stroke(r, borderCol, 4, 1.2)
+						}
+					})
+			case 1:
 				label := m.KindPhoto()
-				if it.PairedLive && it.Source.Kind == metadata.MediaVideo {
+				switch {
+				case it.Source.Kind == metadata.MediaSidecar:
+					label = m.KindSidecar()
+				case it.Source.MotionPhoto:
+					label = m.KindMotionPhoto()
+				case it.CompanionKind == "raw_jpg":
+					label = m.KindRawPair()
+				case it.PairedLive && it.Source.Kind == metadata.MediaVideo:
 					label = m.KindLiveVideo()
-				} else if it.PairedLive {
+				case it.PairedLive && it.CompanionKind == "live":
 					label = m.KindLivePhoto()
-				} else if it.Source.Kind == metadata.MediaVideo {
+				case it.Source.Kind == metadata.MediaVideo:
 					label = m.KindVideo()
 				}
 				ui.Text(c, label).FontSize(11.5).TextColor(muted).SingleLine()
-			case 1:
-				ui.Text(c, it.Source.OrigName).FontSize(12).TextColor(normal).SingleLine()
 			case 2:
+				ui.Text(c, it.Source.OrigName).FontSize(12).TextColor(normal).SingleLine()
+			case 3:
 				ts := fmt.Sprintf("%s (%s)", it.Source.CaptureTime.Format("2006-01-02 15:04:05"), localizeTimeSource(m, it.Source.TimeSource))
 				ui.Text(c, ts).FontSize(11.5).TextColor(muted).SingleLine()
-			case 3:
-				ui.Text(c, it.DestRelPath).FontSize(12).Bold().TextColor(normal).SingleLine()
 			case 4:
-				ui.Text(c, formatBytes(it.Source.Size)).FontSize(11.5).TextColor(muted).SingleLine()
+				ui.Text(c, it.DestRelPath).FontSize(12).Bold().TextColor(normal).SingleLine()
 			case 5:
+				ui.Text(c, formatBytes(it.Source.Size)).FontSize(11.5).TextColor(muted).SingleLine()
+			case 6:
 				stColor := normal
 				if !selected {
 					switch it.Status {
@@ -934,6 +1335,8 @@ func localizeTimeSource(m locales.Messages, src string) string {
 		return m.TimeSourceCreated()
 	case "文件修改时间":
 		return m.TimeSourceModified()
+	case "校准时间":
+		return m.TimeSourceAdjusted()
 	default:
 		return src
 	}

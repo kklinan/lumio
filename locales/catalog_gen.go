@@ -2460,3 +2460,935 @@ func PreviewPopupTitle(name string) string { return In(i18n.Locale()).PreviewPop
 func (msgs Messages) PreviewPopupTitle(name string) string {
 	return Catalog.Format(msgs.locale, "previewPopupTitle", map[string]any{"name": name})
 }
+
+// TopHistory says "History"
+// in the language the app shows.
+func TopHistory() string { return In(i18n.Locale()).TopHistory() }
+
+// TopHistory says "History"
+// in the language of msgs.
+func (msgs Messages) TopHistory() string {
+	return Catalog.Format(msgs.locale, "topHistory", nil)
+}
+
+// HistoryTitle says "Organization History"
+// in the language the app shows.
+func HistoryTitle() string { return In(i18n.Locale()).HistoryTitle() }
+
+// HistoryTitle says "Organization History"
+// in the language of msgs.
+func (msgs Messages) HistoryTitle() string {
+	return Catalog.Format(msgs.locale, "historyTitle", nil)
+}
+
+// HistoryEmpty says "No organization batches recorded yet."
+// in the language the app shows.
+func HistoryEmpty() string { return In(i18n.Locale()).HistoryEmpty() }
+
+// HistoryEmpty says "No organization batches recorded yet."
+// in the language of msgs.
+func (msgs Messages) HistoryEmpty() string {
+	return Catalog.Format(msgs.locale, "historyEmpty", nil)
+}
+
+// HistoryUndoBtn says "Undo Batch"
+// in the language the app shows.
+func HistoryUndoBtn() string { return In(i18n.Locale()).HistoryUndoBtn() }
+
+// HistoryUndoBtn says "Undo Batch"
+// in the language of msgs.
+func (msgs Messages) HistoryUndoBtn() string {
+	return Catalog.Format(msgs.locale, "historyUndoBtn", nil)
+}
+
+// HistoryUndoneBadge says "Undone"
+// in the language the app shows.
+func HistoryUndoneBadge() string { return In(i18n.Locale()).HistoryUndoneBadge() }
+
+// HistoryUndoneBadge says "Undone"
+// in the language of msgs.
+func (msgs Messages) HistoryUndoneBadge() string {
+	return Catalog.Format(msgs.locale, "historyUndoneBadge", nil)
+}
+
+// HistoryNonReversible says "Protected"
+// in the language the app shows.
+func HistoryNonReversible() string { return In(i18n.Locale()).HistoryNonReversible() }
+
+// HistoryNonReversible says "Protected"
+// in the language of msgs.
+func (msgs Messages) HistoryNonReversible() string {
+	return Catalog.Format(msgs.locale, "historyNonReversible", nil)
+}
+
+// HistoryBatchMeta says "{completed} archived · {duplicates} duplicates · {action}"
+// in the language the app shows.
+func HistoryBatchMeta(completed int, duplicates int, action string) string {
+	return In(i18n.Locale()).HistoryBatchMeta(completed, duplicates, action)
+}
+
+// HistoryBatchMeta says "{completed} archived · {duplicates} duplicates · {action}"
+// in the language of msgs.
+func (msgs Messages) HistoryBatchMeta(completed int, duplicates int, action string) string {
+	return Catalog.Format(msgs.locale, "historyBatchMeta", map[string]any{"completed": completed, "duplicates": duplicates, "action": action})
+}
+
+// HistoryNonReversibleNote says "Files moved from temporary wireless/USB staging or deleted from a device are never removed on Undo to prevent data loss."
+// in the language the app shows.
+func HistoryNonReversibleNote() string { return In(i18n.Locale()).HistoryNonReversibleNote() }
+
+// HistoryNonReversibleNote says "Files moved from temporary wireless/USB staging or deleted from a device are never removed on Undo to prevent data loss."
+// in the language of msgs.
+func (msgs Messages) HistoryNonReversibleNote() string {
+	return Catalog.Format(msgs.locale, "historyNonReversibleNote", nil)
+}
+
+// BannerUndoBtn says "Undo"
+// in the language the app shows.
+func BannerUndoBtn() string { return In(i18n.Locale()).BannerUndoBtn() }
+
+// BannerUndoBtn says "Undo"
+// in the language of msgs.
+func (msgs Messages) BannerUndoBtn() string {
+	return Catalog.Format(msgs.locale, "bannerUndoBtn", nil)
+}
+
+// ConfirmUndoTitle says "Undo Organization Batch"
+// in the language the app shows.
+func ConfirmUndoTitle() string { return In(i18n.Locale()).ConfirmUndoTitle() }
+
+// ConfirmUndoTitle says "Undo Organization Batch"
+// in the language of msgs.
+func (msgs Messages) ConfirmUndoTitle() string {
+	return Catalog.Format(msgs.locale, "confirmUndoTitle", nil)
+}
+
+// ConfirmUndoMsg says "{count, plural, one {Revert # archived file from this batch?} other {Revert # archived files from this batch?}}"
+// in the language the app shows.
+func ConfirmUndoMsg(count int) string { return In(i18n.Locale()).ConfirmUndoMsg(count) }
+
+// ConfirmUndoMsg says "{count, plural, one {Revert # archived file from this batch?} other {Revert # archived files from this batch?}}"
+// in the language of msgs.
+func (msgs Messages) ConfirmUndoMsg(count int) string {
+	return Catalog.Format(msgs.locale, "confirmUndoMsg", map[string]any{"count": count})
+}
+
+// ConfirmUndoDetail says "Copied files will be removed if unchanged; moved files will be restored to their original paths. Modified files are s…"
+// in the language the app shows.
+func ConfirmUndoDetail() string { return In(i18n.Locale()).ConfirmUndoDetail() }
+
+// ConfirmUndoDetail says "Copied files will be removed if unchanged; moved files will be restored to their original paths. Modified files are s…"
+// in the language of msgs.
+func (msgs Messages) ConfirmUndoDetail() string {
+	return Catalog.Format(msgs.locale, "confirmUndoDetail", nil)
+}
+
+// ConfirmUndoBtn says "Undo"
+// in the language the app shows.
+func ConfirmUndoBtn() string { return In(i18n.Locale()).ConfirmUndoBtn() }
+
+// ConfirmUndoBtn says "Undo"
+// in the language of msgs.
+func (msgs Messages) ConfirmUndoBtn() string {
+	return Catalog.Format(msgs.locale, "confirmUndoBtn", nil)
+}
+
+// ProgressUndoing says "Reverting archived files"
+// in the language the app shows.
+func ProgressUndoing() string { return In(i18n.Locale()).ProgressUndoing() }
+
+// ProgressUndoing says "Reverting archived files"
+// in the language of msgs.
+func (msgs Messages) ProgressUndoing() string {
+	return Catalog.Format(msgs.locale, "progressUndoing", nil)
+}
+
+// BannerUndoDone says "Undo complete: {reverted} reverted, {skipped} skipped, {failed} failed"
+// in the language the app shows.
+func BannerUndoDone(reverted int, skipped int, failed int) string {
+	return In(i18n.Locale()).BannerUndoDone(reverted, skipped, failed)
+}
+
+// BannerUndoDone says "Undo complete: {reverted} reverted, {skipped} skipped, {failed} failed"
+// in the language of msgs.
+func (msgs Messages) BannerUndoDone(reverted int, skipped int, failed int) string {
+	return Catalog.Format(msgs.locale, "bannerUndoDone", map[string]any{"reverted": reverted, "skipped": skipped, "failed": failed})
+}
+
+// BannerUndoNothing says "No files in this batch can be safely reverted"
+// in the language the app shows.
+func BannerUndoNothing() string { return In(i18n.Locale()).BannerUndoNothing() }
+
+// BannerUndoNothing says "No files in this batch can be safely reverted"
+// in the language of msgs.
+func (msgs Messages) BannerUndoNothing() string {
+	return Catalog.Format(msgs.locale, "bannerUndoNothing", nil)
+}
+
+// NamingCustomTitle says "Custom Template"
+// in the language the app shows.
+func NamingCustomTitle() string { return In(i18n.Locale()).NamingCustomTitle() }
+
+// NamingCustomTitle says "Custom Template"
+// in the language of msgs.
+func (msgs Messages) NamingCustomTitle() string {
+	return Catalog.Format(msgs.locale, "namingCustomTitle", nil)
+}
+
+// NamingCustomDesc says "Customize subfolder path & filename with variables"
+// in the language the app shows.
+func NamingCustomDesc() string { return In(i18n.Locale()).NamingCustomDesc() }
+
+// NamingCustomDesc says "Customize subfolder path & filename with variables"
+// in the language of msgs.
+func (msgs Messages) NamingCustomDesc() string {
+	return Catalog.Format(msgs.locale, "namingCustomDesc", nil)
+}
+
+// NamingDirTmplLabel says "Folder Template"
+// in the language the app shows.
+func NamingDirTmplLabel() string { return In(i18n.Locale()).NamingDirTmplLabel() }
+
+// NamingDirTmplLabel says "Folder Template"
+// in the language of msgs.
+func (msgs Messages) NamingDirTmplLabel() string {
+	return Catalog.Format(msgs.locale, "namingDirTmplLabel", nil)
+}
+
+// NamingNameTmplLabel says "Filename Template"
+// in the language the app shows.
+func NamingNameTmplLabel() string { return In(i18n.Locale()).NamingNameTmplLabel() }
+
+// NamingNameTmplLabel says "Filename Template"
+// in the language of msgs.
+func (msgs Messages) NamingNameTmplLabel() string {
+	return Catalog.Format(msgs.locale, "namingNameTmplLabel", nil)
+}
+
+// NamingVarsHint says "Click a variable to append to filename template:"
+// in the language the app shows.
+func NamingVarsHint() string { return In(i18n.Locale()).NamingVarsHint() }
+
+// NamingVarsHint says "Click a variable to append to filename template:"
+// in the language of msgs.
+func (msgs Messages) NamingVarsHint() string {
+	return Catalog.Format(msgs.locale, "namingVarsHint", nil)
+}
+
+// NamingTmplPreview says "Preview: <Target>/{sample}"
+// in the language the app shows.
+func NamingTmplPreview(sample string) string { return In(i18n.Locale()).NamingTmplPreview(sample) }
+
+// NamingTmplPreview says "Preview: <Target>/{sample}"
+// in the language of msgs.
+func (msgs Messages) NamingTmplPreview(sample string) string {
+	return Catalog.Format(msgs.locale, "namingTmplPreview", map[string]any{"sample": sample})
+}
+
+// NamingTmplInvalid says "Invalid template: {err}"
+// in the language the app shows.
+func NamingTmplInvalid(err string) string { return In(i18n.Locale()).NamingTmplInvalid(err) }
+
+// NamingTmplInvalid says "Invalid template: {err}"
+// in the language of msgs.
+func (msgs Messages) NamingTmplInvalid(err string) string {
+	return Catalog.Format(msgs.locale, "namingTmplInvalid", map[string]any{"err": err})
+}
+
+// PreviewMetaCamera says "Camera"
+// in the language the app shows.
+func PreviewMetaCamera() string { return In(i18n.Locale()).PreviewMetaCamera() }
+
+// PreviewMetaCamera says "Camera"
+// in the language of msgs.
+func (msgs Messages) PreviewMetaCamera() string {
+	return Catalog.Format(msgs.locale, "previewMetaCamera", nil)
+}
+
+// FilterSectionToggleShow says "Scan Filters ▸"
+// in the language the app shows.
+func FilterSectionToggleShow() string { return In(i18n.Locale()).FilterSectionToggleShow() }
+
+// FilterSectionToggleShow says "Scan Filters ▸"
+// in the language of msgs.
+func (msgs Messages) FilterSectionToggleShow() string {
+	return Catalog.Format(msgs.locale, "filterSectionToggleShow", nil)
+}
+
+// FilterSectionToggleHide says "Scan Filters ▾"
+// in the language the app shows.
+func FilterSectionToggleHide() string { return In(i18n.Locale()).FilterSectionToggleHide() }
+
+// FilterSectionToggleHide says "Scan Filters ▾"
+// in the language of msgs.
+func (msgs Messages) FilterSectionToggleHide() string {
+	return Catalog.Format(msgs.locale, "filterSectionToggleHide", nil)
+}
+
+// FilterActiveBadge says "{count} active"
+// in the language the app shows.
+func FilterActiveBadge(count int) string { return In(i18n.Locale()).FilterActiveBadge(count) }
+
+// FilterActiveBadge says "{count} active"
+// in the language of msgs.
+func (msgs Messages) FilterActiveBadge(count int) string {
+	return Catalog.Format(msgs.locale, "filterActiveBadge", map[string]any{"count": count})
+}
+
+// FilterSkipBundles says "Skip macOS bundles (.app / .photoslibrary)"
+// in the language the app shows.
+func FilterSkipBundles() string { return In(i18n.Locale()).FilterSkipBundles() }
+
+// FilterSkipBundles says "Skip macOS bundles (.app / .photoslibrary)"
+// in the language of msgs.
+func (msgs Messages) FilterSkipBundles() string {
+	return Catalog.Format(msgs.locale, "filterSkipBundles", nil)
+}
+
+// FilterExcludeTIFF says "Exclude TIFF files"
+// in the language the app shows.
+func FilterExcludeTIFF() string { return In(i18n.Locale()).FilterExcludeTIFF() }
+
+// FilterExcludeTIFF says "Exclude TIFF files"
+// in the language of msgs.
+func (msgs Messages) FilterExcludeTIFF() string {
+	return Catalog.Format(msgs.locale, "filterExcludeTIFF", nil)
+}
+
+// FilterExcludeGIF says "Exclude GIF files"
+// in the language the app shows.
+func FilterExcludeGIF() string { return In(i18n.Locale()).FilterExcludeGIF() }
+
+// FilterExcludeGIF says "Exclude GIF files"
+// in the language of msgs.
+func (msgs Messages) FilterExcludeGIF() string {
+	return Catalog.Format(msgs.locale, "filterExcludeGIF", nil)
+}
+
+// FilterSkipScreenshots says "Skip screenshots"
+// in the language the app shows.
+func FilterSkipScreenshots() string { return In(i18n.Locale()).FilterSkipScreenshots() }
+
+// FilterSkipScreenshots says "Skip screenshots"
+// in the language of msgs.
+func (msgs Messages) FilterSkipScreenshots() string {
+	return Catalog.Format(msgs.locale, "filterSkipScreenshots", nil)
+}
+
+// FilterMinSizeKB says "Min size (KB)"
+// in the language the app shows.
+func FilterMinSizeKB() string { return In(i18n.Locale()).FilterMinSizeKB() }
+
+// FilterMinSizeKB says "Min size (KB)"
+// in the language of msgs.
+func (msgs Messages) FilterMinSizeKB() string {
+	return Catalog.Format(msgs.locale, "filterMinSizeKB", nil)
+}
+
+// FilterDateFrom says "From date (YYYY-MM-DD)"
+// in the language the app shows.
+func FilterDateFrom() string { return In(i18n.Locale()).FilterDateFrom() }
+
+// FilterDateFrom says "From date (YYYY-MM-DD)"
+// in the language of msgs.
+func (msgs Messages) FilterDateFrom() string {
+	return Catalog.Format(msgs.locale, "filterDateFrom", nil)
+}
+
+// FilterDateTo says "To date (YYYY-MM-DD)"
+// in the language the app shows.
+func FilterDateTo() string { return In(i18n.Locale()).FilterDateTo() }
+
+// FilterDateTo says "To date (YYYY-MM-DD)"
+// in the language of msgs.
+func (msgs Messages) FilterDateTo() string {
+	return Catalog.Format(msgs.locale, "filterDateTo", nil)
+}
+
+// FilterReset says "Reset Filters"
+// in the language the app shows.
+func FilterReset() string { return In(i18n.Locale()).FilterReset() }
+
+// FilterReset says "Reset Filters"
+// in the language of msgs.
+func (msgs Messages) FilterReset() string {
+	return Catalog.Format(msgs.locale, "filterReset", nil)
+}
+
+// ColSelect says "Sel"
+// in the language the app shows.
+func ColSelect() string { return In(i18n.Locale()).ColSelect() }
+
+// ColSelect says "Sel"
+// in the language of msgs.
+func (msgs Messages) ColSelect() string {
+	return Catalog.Format(msgs.locale, "colSelect", nil)
+}
+
+// BatchSelectAll says "Select All"
+// in the language the app shows.
+func BatchSelectAll() string { return In(i18n.Locale()).BatchSelectAll() }
+
+// BatchSelectAll says "Select All"
+// in the language of msgs.
+func (msgs Messages) BatchSelectAll() string {
+	return Catalog.Format(msgs.locale, "batchSelectAll", nil)
+}
+
+// BatchClearSel says "Clear Selection"
+// in the language the app shows.
+func BatchClearSel() string { return In(i18n.Locale()).BatchClearSel() }
+
+// BatchClearSel says "Clear Selection"
+// in the language of msgs.
+func (msgs Messages) BatchClearSel() string {
+	return Catalog.Format(msgs.locale, "batchClearSel", nil)
+}
+
+// BatchInvertSel says "Invert"
+// in the language the app shows.
+func BatchInvertSel() string { return In(i18n.Locale()).BatchInvertSel() }
+
+// BatchInvertSel says "Invert"
+// in the language of msgs.
+func (msgs Messages) BatchInvertSel() string {
+	return Catalog.Format(msgs.locale, "batchInvertSel", nil)
+}
+
+// BatchSelectedCount says "{count, plural, one {# selected} other {# selected}}"
+// in the language the app shows.
+func BatchSelectedCount(count int) string { return In(i18n.Locale()).BatchSelectedCount(count) }
+
+// BatchSelectedCount says "{count, plural, one {# selected} other {# selected}}"
+// in the language of msgs.
+func (msgs Messages) BatchSelectedCount(count int) string {
+	return Catalog.Format(msgs.locale, "batchSelectedCount", map[string]any{"count": count})
+}
+
+// BatchRemoveBtn says "Remove Selected"
+// in the language the app shows.
+func BatchRemoveBtn() string { return In(i18n.Locale()).BatchRemoveBtn() }
+
+// BatchRemoveBtn says "Remove Selected"
+// in the language of msgs.
+func (msgs Messages) BatchRemoveBtn() string {
+	return Catalog.Format(msgs.locale, "batchRemoveBtn", nil)
+}
+
+// BatchTrashBtn says "Trash Local Originals"
+// in the language the app shows.
+func BatchTrashBtn() string { return In(i18n.Locale()).BatchTrashBtn() }
+
+// BatchTrashBtn says "Trash Local Originals"
+// in the language of msgs.
+func (msgs Messages) BatchTrashBtn() string {
+	return Catalog.Format(msgs.locale, "batchTrashBtn", nil)
+}
+
+// ConfirmBatchTrashTitle says "Move Selected Originals to Trash"
+// in the language the app shows.
+func ConfirmBatchTrashTitle() string { return In(i18n.Locale()).ConfirmBatchTrashTitle() }
+
+// ConfirmBatchTrashTitle says "Move Selected Originals to Trash"
+// in the language of msgs.
+func (msgs Messages) ConfirmBatchTrashTitle() string {
+	return Catalog.Format(msgs.locale, "confirmBatchTrashTitle", nil)
+}
+
+// ConfirmBatchTrashMsg says "{count, plural, one {Move # selected local original file to Trash?} other {Move # selected local original files to Tr…"
+// in the language the app shows.
+func ConfirmBatchTrashMsg(count int) string { return In(i18n.Locale()).ConfirmBatchTrashMsg(count) }
+
+// ConfirmBatchTrashMsg says "{count, plural, one {Move # selected local original file to Trash?} other {Move # selected local original files to Tr…"
+// in the language of msgs.
+func (msgs Messages) ConfirmBatchTrashMsg(count int) string {
+	return Catalog.Format(msgs.locale, "confirmBatchTrashMsg", map[string]any{"count": count})
+}
+
+// ConfirmBatchTrashDetail says "Only local / mounted originals will be moved to Trash. iPhone and staged wireless files are never deleted."
+// in the language the app shows.
+func ConfirmBatchTrashDetail() string { return In(i18n.Locale()).ConfirmBatchTrashDetail() }
+
+// ConfirmBatchTrashDetail says "Only local / mounted originals will be moved to Trash. iPhone and staged wireless files are never deleted."
+// in the language of msgs.
+func (msgs Messages) ConfirmBatchTrashDetail() string {
+	return Catalog.Format(msgs.locale, "confirmBatchTrashDetail", nil)
+}
+
+// BannerBatchRemoved says "{count, plural, one {Removed # item from the list} other {Removed # items from the list}}"
+// in the language the app shows.
+func BannerBatchRemoved(count int) string { return In(i18n.Locale()).BannerBatchRemoved(count) }
+
+// BannerBatchRemoved says "{count, plural, one {Removed # item from the list} other {Removed # items from the list}}"
+// in the language of msgs.
+func (msgs Messages) BannerBatchRemoved(count int) string {
+	return Catalog.Format(msgs.locale, "bannerBatchRemoved", map[string]any{"count": count})
+}
+
+// BannerBatchTrashed says "Moved {trashed} local originals to Trash ({skipped} protected/skipped)"
+// in the language the app shows.
+func BannerBatchTrashed(trashed int, skipped int) string {
+	return In(i18n.Locale()).BannerBatchTrashed(trashed, skipped)
+}
+
+// BannerBatchTrashed says "Moved {trashed} local originals to Trash ({skipped} protected/skipped)"
+// in the language of msgs.
+func (msgs Messages) BannerBatchTrashed(trashed int, skipped int) string {
+	return Catalog.Format(msgs.locale, "bannerBatchTrashed", map[string]any{"trashed": trashed, "skipped": skipped})
+}
+
+// ShortcutHint says "Shortcuts: ↑/↓ Navigate · Space Preview · Delete Remove"
+// in the language the app shows.
+func ShortcutHint() string { return In(i18n.Locale()).ShortcutHint() }
+
+// ShortcutHint says "Shortcuts: ↑/↓ Navigate · Space Preview · Delete Remove"
+// in the language of msgs.
+func (msgs Messages) ShortcutHint() string {
+	return Catalog.Format(msgs.locale, "shortcutHint", nil)
+}
+
+// SimilarBtn says "Find Similar"
+// in the language the app shows.
+func SimilarBtn() string { return In(i18n.Locale()).SimilarBtn() }
+
+// SimilarBtn says "Find Similar"
+// in the language of msgs.
+func (msgs Messages) SimilarBtn() string {
+	return Catalog.Format(msgs.locale, "similarBtn", nil)
+}
+
+// SimilarTitle says "Similar Photo Deduplication"
+// in the language the app shows.
+func SimilarTitle() string { return In(i18n.Locale()).SimilarTitle() }
+
+// SimilarTitle says "Similar Photo Deduplication"
+// in the language of msgs.
+func (msgs Messages) SimilarTitle() string {
+	return Catalog.Format(msgs.locale, "similarTitle", nil)
+}
+
+// SimilarScanBtn says "Scan Similar Photos"
+// in the language the app shows.
+func SimilarScanBtn() string { return In(i18n.Locale()).SimilarScanBtn() }
+
+// SimilarScanBtn says "Scan Similar Photos"
+// in the language of msgs.
+func (msgs Messages) SimilarScanBtn() string {
+	return Catalog.Format(msgs.locale, "similarScanBtn", nil)
+}
+
+// SimilarScanning says "Computing perceptual hashes…"
+// in the language the app shows.
+func SimilarScanning() string { return In(i18n.Locale()).SimilarScanning() }
+
+// SimilarScanning says "Computing perceptual hashes…"
+// in the language of msgs.
+func (msgs Messages) SimilarScanning() string {
+	return Catalog.Format(msgs.locale, "similarScanning", nil)
+}
+
+// SimilarSensitivity says "Sensitivity"
+// in the language the app shows.
+func SimilarSensitivity() string { return In(i18n.Locale()).SimilarSensitivity() }
+
+// SimilarSensitivity says "Sensitivity"
+// in the language of msgs.
+func (msgs Messages) SimilarSensitivity() string {
+	return Catalog.Format(msgs.locale, "similarSensitivity", nil)
+}
+
+// SimilarStrict says "Strict"
+// in the language the app shows.
+func SimilarStrict() string { return In(i18n.Locale()).SimilarStrict() }
+
+// SimilarStrict says "Strict"
+// in the language of msgs.
+func (msgs Messages) SimilarStrict() string {
+	return Catalog.Format(msgs.locale, "similarStrict", nil)
+}
+
+// SimilarBalanced says "Balanced"
+// in the language the app shows.
+func SimilarBalanced() string { return In(i18n.Locale()).SimilarBalanced() }
+
+// SimilarBalanced says "Balanced"
+// in the language of msgs.
+func (msgs Messages) SimilarBalanced() string {
+	return Catalog.Format(msgs.locale, "similarBalanced", nil)
+}
+
+// SimilarLoose says "Loose"
+// in the language the app shows.
+func SimilarLoose() string { return In(i18n.Locale()).SimilarLoose() }
+
+// SimilarLoose says "Loose"
+// in the language of msgs.
+func (msgs Messages) SimilarLoose() string {
+	return Catalog.Format(msgs.locale, "similarLoose", nil)
+}
+
+// SimilarEmpty says "Click \"Scan Similar Photos\" to detect burst shots and compressed duplicates."
+// in the language the app shows.
+func SimilarEmpty() string { return In(i18n.Locale()).SimilarEmpty() }
+
+// SimilarEmpty says "Click \"Scan Similar Photos\" to detect burst shots and compressed duplicates."
+// in the language of msgs.
+func (msgs Messages) SimilarEmpty() string {
+	return Catalog.Format(msgs.locale, "similarEmpty", nil)
+}
+
+// SimilarNoMatches says "No visually similar photos found at this sensitivity."
+// in the language the app shows.
+func SimilarNoMatches() string { return In(i18n.Locale()).SimilarNoMatches() }
+
+// SimilarNoMatches says "No visually similar photos found at this sensitivity."
+// in the language of msgs.
+func (msgs Messages) SimilarNoMatches() string {
+	return Catalog.Format(msgs.locale, "similarNoMatches", nil)
+}
+
+// SimilarFoundSummary says "{groups, plural, one {Found # similar group ({dups} suggested to remove)} other {Found # similar groups ({dups} sugge…"
+// in the language the app shows.
+func SimilarFoundSummary(groups int, dups int) string {
+	return In(i18n.Locale()).SimilarFoundSummary(groups, dups)
+}
+
+// SimilarFoundSummary says "{groups, plural, one {Found # similar group ({dups} suggested to remove)} other {Found # similar groups ({dups} sugge…"
+// in the language of msgs.
+func (msgs Messages) SimilarFoundSummary(groups int, dups int) string {
+	return Catalog.Format(msgs.locale, "similarFoundSummary", map[string]any{"groups": groups, "dups": dups})
+}
+
+// SimilarRemoveAllBtn says "Remove All Suggested ({count})"
+// in the language the app shows.
+func SimilarRemoveAllBtn(count int) string { return In(i18n.Locale()).SimilarRemoveAllBtn(count) }
+
+// SimilarRemoveAllBtn says "Remove All Suggested ({count})"
+// in the language of msgs.
+func (msgs Messages) SimilarRemoveAllBtn(count int) string {
+	return Catalog.Format(msgs.locale, "similarRemoveAllBtn", map[string]any{"count": count})
+}
+
+// SimilarKeepBadge says "Keep"
+// in the language the app shows.
+func SimilarKeepBadge() string { return In(i18n.Locale()).SimilarKeepBadge() }
+
+// SimilarKeepBadge says "Keep"
+// in the language of msgs.
+func (msgs Messages) SimilarKeepBadge() string {
+	return Catalog.Format(msgs.locale, "similarKeepBadge", nil)
+}
+
+// SimilarDupBadge says "Duplicate"
+// in the language the app shows.
+func SimilarDupBadge() string { return In(i18n.Locale()).SimilarDupBadge() }
+
+// SimilarDupBadge says "Duplicate"
+// in the language of msgs.
+func (msgs Messages) SimilarDupBadge() string {
+	return Catalog.Format(msgs.locale, "similarDupBadge", nil)
+}
+
+// SimilarGroupHeader says "Group #{num} ({count} photos)"
+// in the language the app shows.
+func SimilarGroupHeader(num int, count int) string {
+	return In(i18n.Locale()).SimilarGroupHeader(num, count)
+}
+
+// SimilarGroupHeader says "Group #{num} ({count} photos)"
+// in the language of msgs.
+func (msgs Messages) SimilarGroupHeader(num int, count int) string {
+	return Catalog.Format(msgs.locale, "similarGroupHeader", map[string]any{"num": num, "count": count})
+}
+
+// BannerSimilarRemoved says "{count, plural, one {Removed # similar duplicate from the list} other {Removed # similar duplicates from the list}}"
+// in the language the app shows.
+func BannerSimilarRemoved(count int) string { return In(i18n.Locale()).BannerSimilarRemoved(count) }
+
+// BannerSimilarRemoved says "{count, plural, one {Removed # similar duplicate from the list} other {Removed # similar duplicates from the list}}"
+// in the language of msgs.
+func (msgs Messages) BannerSimilarRemoved(count int) string {
+	return Catalog.Format(msgs.locale, "bannerSimilarRemoved", map[string]any{"count": count})
+}
+
+// KindSidecar says "Sidecar"
+// in the language the app shows.
+func KindSidecar() string { return In(i18n.Locale()).KindSidecar() }
+
+// KindSidecar says "Sidecar"
+// in the language of msgs.
+func (msgs Messages) KindSidecar() string {
+	return Catalog.Format(msgs.locale, "kindSidecar", nil)
+}
+
+// KindMotionPhoto says "Motion Photo"
+// in the language the app shows.
+func KindMotionPhoto() string { return In(i18n.Locale()).KindMotionPhoto() }
+
+// KindMotionPhoto says "Motion Photo"
+// in the language of msgs.
+func (msgs Messages) KindMotionPhoto() string {
+	return Catalog.Format(msgs.locale, "kindMotionPhoto", nil)
+}
+
+// KindRawPair says "RAW+JPG"
+// in the language the app shows.
+func KindRawPair() string { return In(i18n.Locale()).KindRawPair() }
+
+// KindRawPair says "RAW+JPG"
+// in the language of msgs.
+func (msgs Messages) KindRawPair() string {
+	return Catalog.Format(msgs.locale, "kindRawPair", nil)
+}
+
+// PreviewExtractMotion says "Play / Extract Motion Video"
+// in the language the app shows.
+func PreviewExtractMotion() string { return In(i18n.Locale()).PreviewExtractMotion() }
+
+// PreviewExtractMotion says "Play / Extract Motion Video"
+// in the language of msgs.
+func (msgs Messages) PreviewExtractMotion() string {
+	return Catalog.Format(msgs.locale, "previewExtractMotion", nil)
+}
+
+// BannerMotionExtracted says "Extracted motion video: {name}"
+// in the language the app shows.
+func BannerMotionExtracted(name string) string { return In(i18n.Locale()).BannerMotionExtracted(name) }
+
+// BannerMotionExtracted says "Extracted motion video: {name}"
+// in the language of msgs.
+func (msgs Messages) BannerMotionExtracted(name string) string {
+	return Catalog.Format(msgs.locale, "bannerMotionExtracted", map[string]any{"name": name})
+}
+
+// BannerMotionFailed says "Failed to extract motion video: {err}"
+// in the language the app shows.
+func BannerMotionFailed(err string) string { return In(i18n.Locale()).BannerMotionFailed(err) }
+
+// BannerMotionFailed says "Failed to extract motion video: {err}"
+// in the language of msgs.
+func (msgs Messages) BannerMotionFailed(err string) string {
+	return Catalog.Format(msgs.locale, "bannerMotionFailed", map[string]any{"err": err})
+}
+
+// TimeAdjustBtn says "Adjust Time…"
+// in the language the app shows.
+func TimeAdjustBtn() string { return In(i18n.Locale()).TimeAdjustBtn() }
+
+// TimeAdjustBtn says "Adjust Time…"
+// in the language of msgs.
+func (msgs Messages) TimeAdjustBtn() string {
+	return Catalog.Format(msgs.locale, "timeAdjustBtn", nil)
+}
+
+// MenuAdjustTime says "Adjust Capture Time…"
+// in the language the app shows.
+func MenuAdjustTime() string { return In(i18n.Locale()).MenuAdjustTime() }
+
+// MenuAdjustTime says "Adjust Capture Time…"
+// in the language of msgs.
+func (msgs Messages) MenuAdjustTime() string {
+	return Catalog.Format(msgs.locale, "menuAdjustTime", nil)
+}
+
+// TimeModalTitle says "Adjust Capture Time"
+// in the language the app shows.
+func TimeModalTitle() string { return In(i18n.Locale()).TimeModalTitle() }
+
+// TimeModalTitle says "Adjust Capture Time"
+// in the language of msgs.
+func (msgs Messages) TimeModalTitle() string {
+	return Catalog.Format(msgs.locale, "timeModalTitle", nil)
+}
+
+// TimeTargetCount says "{count, plural, one {Adjusting # selected file} other {Adjusting # selected files}}"
+// in the language the app shows.
+func TimeTargetCount(count int) string { return In(i18n.Locale()).TimeTargetCount(count) }
+
+// TimeTargetCount says "{count, plural, one {Adjusting # selected file} other {Adjusting # selected files}}"
+// in the language of msgs.
+func (msgs Messages) TimeTargetCount(count int) string {
+	return Catalog.Format(msgs.locale, "timeTargetCount", map[string]any{"count": count})
+}
+
+// TimeModeOffset says "Timezone / Offset"
+// in the language the app shows.
+func TimeModeOffset() string { return In(i18n.Locale()).TimeModeOffset() }
+
+// TimeModeOffset says "Timezone / Offset"
+// in the language of msgs.
+func (msgs Messages) TimeModeOffset() string {
+	return Catalog.Format(msgs.locale, "timeModeOffset", nil)
+}
+
+// TimeModeFixed says "Set Exact Date/Time"
+// in the language the app shows.
+func TimeModeFixed() string { return In(i18n.Locale()).TimeModeFixed() }
+
+// TimeModeFixed says "Set Exact Date/Time"
+// in the language of msgs.
+func (msgs Messages) TimeModeFixed() string {
+	return Catalog.Format(msgs.locale, "timeModeFixed", nil)
+}
+
+// TimeOffsetHoursLabel says "Hours (±)"
+// in the language the app shows.
+func TimeOffsetHoursLabel() string { return In(i18n.Locale()).TimeOffsetHoursLabel() }
+
+// TimeOffsetHoursLabel says "Hours (±)"
+// in the language of msgs.
+func (msgs Messages) TimeOffsetHoursLabel() string {
+	return Catalog.Format(msgs.locale, "timeOffsetHoursLabel", nil)
+}
+
+// TimeOffsetMinsLabel says "Minutes (±)"
+// in the language the app shows.
+func TimeOffsetMinsLabel() string { return In(i18n.Locale()).TimeOffsetMinsLabel() }
+
+// TimeOffsetMinsLabel says "Minutes (±)"
+// in the language of msgs.
+func (msgs Messages) TimeOffsetMinsLabel() string {
+	return Catalog.Format(msgs.locale, "timeOffsetMinsLabel", nil)
+}
+
+// TimeFixedLabel says "Date & Time (YYYY-MM-DD HH:MM:SS)"
+// in the language the app shows.
+func TimeFixedLabel() string { return In(i18n.Locale()).TimeFixedLabel() }
+
+// TimeFixedLabel says "Date & Time (YYYY-MM-DD HH:MM:SS)"
+// in the language of msgs.
+func (msgs Messages) TimeFixedLabel() string {
+	return Catalog.Format(msgs.locale, "timeFixedLabel", nil)
+}
+
+// TimeWriteExifTitle says "Write adjusted time into JPEG EXIF"
+// in the language the app shows.
+func TimeWriteExifTitle() string { return In(i18n.Locale()).TimeWriteExifTitle() }
+
+// TimeWriteExifTitle says "Write adjusted time into JPEG EXIF"
+// in the language of msgs.
+func (msgs Messages) TimeWriteExifTitle() string {
+	return Catalog.Format(msgs.locale, "timeWriteExifTitle", nil)
+}
+
+// TimeWriteExifDesc says "Losslessly updates EXIF DateTimeOriginal on archived JPEGs without re-encoding"
+// in the language the app shows.
+func TimeWriteExifDesc() string { return In(i18n.Locale()).TimeWriteExifDesc() }
+
+// TimeWriteExifDesc says "Losslessly updates EXIF DateTimeOriginal on archived JPEGs without re-encoding"
+// in the language of msgs.
+func (msgs Messages) TimeWriteExifDesc() string {
+	return Catalog.Format(msgs.locale, "timeWriteExifDesc", nil)
+}
+
+// TimePreviewLabel says "Preview: {before} → {after}"
+// in the language the app shows.
+func TimePreviewLabel(before string, after string) string {
+	return In(i18n.Locale()).TimePreviewLabel(before, after)
+}
+
+// TimePreviewLabel says "Preview: {before} → {after}"
+// in the language of msgs.
+func (msgs Messages) TimePreviewLabel(before string, after string) string {
+	return Catalog.Format(msgs.locale, "timePreviewLabel", map[string]any{"before": before, "after": after})
+}
+
+// TimeApplyBtn says "Apply Time"
+// in the language the app shows.
+func TimeApplyBtn() string { return In(i18n.Locale()).TimeApplyBtn() }
+
+// TimeApplyBtn says "Apply Time"
+// in the language of msgs.
+func (msgs Messages) TimeApplyBtn() string {
+	return Catalog.Format(msgs.locale, "timeApplyBtn", nil)
+}
+
+// TimeResetBtn says "Restore Original"
+// in the language the app shows.
+func TimeResetBtn() string { return In(i18n.Locale()).TimeResetBtn() }
+
+// TimeResetBtn says "Restore Original"
+// in the language of msgs.
+func (msgs Messages) TimeResetBtn() string {
+	return Catalog.Format(msgs.locale, "timeResetBtn", nil)
+}
+
+// TimeInvalidInput says "Enter a valid date/time (YYYY-MM-DD HH:MM:SS) or non-zero offset"
+// in the language the app shows.
+func TimeInvalidInput() string { return In(i18n.Locale()).TimeInvalidInput() }
+
+// TimeInvalidInput says "Enter a valid date/time (YYYY-MM-DD HH:MM:SS) or non-zero offset"
+// in the language of msgs.
+func (msgs Messages) TimeInvalidInput() string {
+	return Catalog.Format(msgs.locale, "timeInvalidInput", nil)
+}
+
+// TimeSourceAdjusted says "Adjusted Time"
+// in the language the app shows.
+func TimeSourceAdjusted() string { return In(i18n.Locale()).TimeSourceAdjusted() }
+
+// TimeSourceAdjusted says "Adjusted Time"
+// in the language of msgs.
+func (msgs Messages) TimeSourceAdjusted() string {
+	return Catalog.Format(msgs.locale, "timeSourceAdjusted", nil)
+}
+
+// BannerTimeAdjusted says "{count, plural, one {Adjusted capture time for # file} other {Adjusted capture time for # files}}"
+// in the language the app shows.
+func BannerTimeAdjusted(count int) string { return In(i18n.Locale()).BannerTimeAdjusted(count) }
+
+// BannerTimeAdjusted says "{count, plural, one {Adjusted capture time for # file} other {Adjusted capture time for # files}}"
+// in the language of msgs.
+func (msgs Messages) BannerTimeAdjusted(count int) string {
+	return Catalog.Format(msgs.locale, "bannerTimeAdjusted", map[string]any{"count": count})
+}
+
+// BannerTimeReset says "{count, plural, one {Restored original capture time for # file} other {Restored original capture time for # files}}"
+// in the language the app shows.
+func BannerTimeReset(count int) string { return In(i18n.Locale()).BannerTimeReset(count) }
+
+// BannerTimeReset says "{count, plural, one {Restored original capture time for # file} other {Restored original capture time for # files}}"
+// in the language of msgs.
+func (msgs Messages) BannerTimeReset(count int) string {
+	return Catalog.Format(msgs.locale, "bannerTimeReset", map[string]any{"count": count})
+}
+
+// MobilePreflightSkipped says "Already archived (skipped)"
+// in the language the app shows.
+func MobilePreflightSkipped() string { return In(i18n.Locale()).MobilePreflightSkipped() }
+
+// MobilePreflightSkipped says "Already archived (skipped)"
+// in the language of msgs.
+func (msgs Messages) MobilePreflightSkipped() string {
+	return Catalog.Format(msgs.locale, "mobilePreflightSkipped", nil)
+}
+
+// MobileRetryFailed says "Retry Failed"
+// in the language the app shows.
+func MobileRetryFailed() string { return In(i18n.Locale()).MobileRetryFailed() }
+
+// MobileRetryFailed says "Retry Failed"
+// in the language of msgs.
+func (msgs Messages) MobileRetryFailed() string {
+	return Catalog.Format(msgs.locale, "mobileRetryFailed", nil)
+}
+
+// MobileChunkRetrying says "Retrying chunk"
+// in the language the app shows.
+func MobileChunkRetrying() string { return In(i18n.Locale()).MobileChunkRetrying() }
+
+// MobileChunkRetrying says "Retrying chunk"
+// in the language of msgs.
+func (msgs Messages) MobileChunkRetrying() string {
+	return Catalog.Format(msgs.locale, "mobileChunkRetrying", nil)
+}
+
+// MobileDupCountPrefix says "duplicates skipped"
+// in the language the app shows.
+func MobileDupCountPrefix() string { return In(i18n.Locale()).MobileDupCountPrefix() }
+
+// MobileDupCountPrefix says "duplicates skipped"
+// in the language of msgs.
+func (msgs Messages) MobileDupCountPrefix() string {
+	return Catalog.Format(msgs.locale, "mobileDupCountPrefix", nil)
+}

@@ -191,3 +191,160 @@ func TestExtractVideoDateMVHDAndFilename(t *testing.T) {
 		t.Fatalf("ParseFilenameDate failed: %v, %v", fnTime, ok)
 	}
 }
+
+func TestExtractJPEGCameraMakeModelAndFormat(t *testing.T) {
+	// Little-endian TIFF with IFD0: Make (0x010F), Model (0x0110), ExifIFDPointer (0x8769)
+	makeStr := "Apple\x00"
+	modelStr := "iPhone 16 Pro\x00"
+	dateStr := "2026:11:26 09:41:01\x00"
+
+	buf := make([]byte, 160)
+	copy(buf[0:2], "II")
+	binary.LittleEndian.PutUint16(buf[2:4], 0x002A)
+	binary.LittleEndian.PutUint32(buf[4:8], 8)
+
+	// IFD0: 3 entries at offset 8 -> ends at 8 + 2 + 36 + 4 = 50
+	binary.LittleEndian.PutUint16(buf[8:10], 3)
+	// Entry 1: Make (0x010F) at offset 100
+	binary.LittleEndian.PutUint16(buf[10:12], 0x010F)
+	binary.LittleEndian.PutUint16(buf[12:14], 2)
+	binary.LittleEndian.PutUint32(buf[14:18], uint32(len(makeStr)))
+	binary.LittleEndian.PutUint32(buf[18:22], 100)
+	// Entry 2: Model (0x0110) at offset 110
+	binary.LittleEndian.PutUint16(buf[22:24], 0x0110)
+	binary.LittleEndian.PutUint16(buf[24:26], 2)
+	binary.LittleEndian.PutUint32(buf[26:30], uint32(len(modelStr)))
+	binary.LittleEndian.PutUint32(buf[30:34], 110)
+	// Entry 3: ExifIFDPointer at offset 56
+	binary.LittleEndian.PutUint16(buf[34:36], 0x8769)
+	binary.LittleEndian.PutUint16(buf[36:38], 4)
+	binary.LittleEndian.PutUint32(buf[38:42], 1)
+	binary.LittleEndian.PutUint32(buf[42:46], 56)
+
+	// Exif SubIFD at 56: 1 entry DateTimeOriginal at offset 130
+	binary.LittleEndian.PutUint16(buf[56:58], 1)
+	binary.LittleEndian.PutUint16(buf[58:60], 0x9003)
+	binary.LittleEndian.PutUint16(buf[60:62], 2)
+	binary.LittleEndian.PutUint32(buf[62:66], uint32(len(dateStr)))
+	binary.LittleEndian.PutUint32(buf[66:70], 130)
+
+	copy(buf[100:], makeStr)
+	copy(buf[110:], modelStr)
+	copy(buf[130:], dateStr)
+
+	exifPayload := append([]byte("Exif\x00\x00"), buf...)
+	var jpg bytes.Buffer
+	jpg.Write([]byte{0xFF, 0xD8, 0xFF, 0xE1})
+	_ = binary.Write(&jpg, binary.BigEndian, uint16(len(exifPayload)+2))
+	jpg.Write(exifPayload)
+	jpg.Write([]byte{0xFF, 0xD9})
+
+	fp := filepath.Join(t.TempDir(), "IMG_CAM.JPG")
+	if err := os.WriteFile(fp, jpg.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ExtractFromFile(fp, "IMG_CAM.JPG", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.CameraMake != "Apple" || res.CameraModel != "iPhone 16 Pro" {
+		t.Fatalf("unexpected camera info: make=%q model=%q", res.CameraMake, res.CameraModel)
+	}
+	if got := FormatCameraName(res.CameraMake, res.CameraModel); got != "iPhone_16_Pro" {
+		t.Fatalf("FormatCameraName got %q, want iPhone_16_Pro", got)
+	}
+	if got := FormatCameraName("Sony", "ILCE-7M4"); got != "Sony_ILCE-7M4" {
+		t.Fatalf("FormatCameraName(Sony, ILCE-7M4) got %q, want Sony_ILCE-7M4", got)
+	}
+	if got := FormatCameraName("Canon", "Canon EOS R5"); got != "Canon_EOS_R5" {
+		t.Fatalf("FormatCameraName(Canon, Canon EOS R5) got %q, want Canon_EOS_R5", got)
+	}
+}
+
+func TestDetectAndExtractAndroidMotionPhoto(t *testing.T) {
+	// Build synthetic JPEG with XMP MotionPhoto header + EOI + embedded MP4 ftyp box.
+	xmp := []byte("http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta GCamera:MotionPhoto=\"1\"></x:xmpmeta>")
+	mp4Payload := []byte{
+		0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm',
+		0x00, 0x00, 0x02, 0x00, 'i', 's', 'o', 'm', 'm', 'p', '4', '2',
+		0x00, 0x00, 0x00, 0x08, 'f', 'r', 'e', 'e',
+	}
+	var jpg bytes.Buffer
+	jpg.Write([]byte{0xFF, 0xD8, 0xFF, 0xE1})
+	_ = binary.Write(&jpg, binary.BigEndian, uint16(len(xmp)+2))
+	jpg.Write(xmp)
+	jpg.Write([]byte{0xFF, 0xD9})
+	wantOffset := int64(jpg.Len())
+	jpg.Write(mp4Payload)
+
+	dir := t.TempDir()
+	fp := filepath.Join(dir, "PXL_20261126_094101.MP.jpg")
+	if err := os.WriteFile(fp, jpg.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := ExtractFromFile(fp, filepath.Base(fp), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.MotionPhoto || res.MotionVideoOffset != wantOffset {
+		t.Fatalf("expected MotionPhoto=true offset=%d, got %+v", wantOffset, res)
+	}
+
+	outMP4 := filepath.Join(dir, "extracted.mp4")
+	if err := ExtractMotionPhotoVideo(fp, outMP4); err != nil {
+		t.Fatalf("ExtractMotionPhotoVideo failed: %v", err)
+	}
+	gotMP4, err := os.ReadFile(outMP4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(gotMP4, mp4Payload) {
+		t.Fatalf("extracted MP4 bytes mismatch: got %d bytes, want %d bytes", len(gotMP4), len(mp4Payload))
+	}
+}
+
+func TestWriteJPEGExifDateTime(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. Existing EXIF JPEG: patch in-place without re-encoding pixels.
+	tiff := buildMinimalTIFFExif("2026:11:26 09:41:01", "000")
+	exifPayload := append([]byte("Exif\x00\x00"), tiff...)
+	var jpgWithExif bytes.Buffer
+	jpgWithExif.Write([]byte{0xFF, 0xD8, 0xFF, 0xE1})
+	_ = binary.Write(&jpgWithExif, binary.BigEndian, uint16(len(exifPayload)+2))
+	jpgWithExif.Write(exifPayload)
+	jpgWithExif.Write([]byte{0xFF, 0xD9})
+
+	p1 := filepath.Join(dir, "with_exif.jpg")
+	if err := os.WriteFile(p1, jpgWithExif.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newTime := time.Date(2026, 12, 1, 17, 41, 1, 0, time.Local)
+	if err := WriteJPEGExifDateTime(p1, newTime); err != nil {
+		t.Fatalf("WriteJPEGExifDateTime (existing) failed: %v", err)
+	}
+	res1, err := ExtractFromFile(p1, "with_exif.jpg", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res1.Source != "EXIF" || !res1.CaptureTime.Equal(newTime) {
+		t.Fatalf("expected patched EXIF time %v, got %+v", newTime, res1)
+	}
+
+	// 2. Stripped JPEG (no EXIF APP1): inserts valid minimal EXIF segment cleanly.
+	p2 := filepath.Join(dir, "stripped.jpg")
+	if err := os.WriteFile(p2, []byte{0xFF, 0xD8, 0xFF, 0xD9}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteJPEGExifDateTime(p2, newTime); err != nil {
+		t.Fatalf("WriteJPEGExifDateTime (stripped) failed: %v", err)
+	}
+	res2, err := ExtractFromFile(p2, "stripped.jpg", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Source != "EXIF" || !res2.CaptureTime.Equal(newTime) {
+		t.Fatalf("expected inserted EXIF time %v, got %+v", newTime, res2)
+	}
+}
